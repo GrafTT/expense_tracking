@@ -1,15 +1,11 @@
 from fastapi import FastAPI
 
 from app.core.config import get_settings
-from app.routers import health
+from app.routers import analytics, auth, categories, groups, health, transactions, users
 
 settings = get_settings()
 
-app = FastAPI(
-    title=settings.app_name,
-    version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-)
+app = FastAPI(title=settings.app_name, version="1.0.0", docs_url="/docs", redoc_url="/redoc")
 
-app.include_router(health.router, prefix=settings.api_prefix)
+for module in (health, auth, users, categories, transactions, groups, analytics):
+    app.include_router(module.router, prefix=settings.api_prefix)

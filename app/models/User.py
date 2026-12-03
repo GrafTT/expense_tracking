@@ -1,7 +1,6 @@
-import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String, Uuid, text
+from sqlalchemy import Boolean, DateTime, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -12,17 +11,20 @@ class User(Base, TimestampMixin):
 
     __tablename__ = "users"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        primary_key=True,
-        default=uuid.uuid4,
-    )
-    email: Mapped[str] = mapped_column(
-        String(255),
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # email: Mapped[str] = mapped_column(
+    #     String(255),
+    #     unique=True,
+    #     index=True,
+    #     nullable=False,
+    #     doc="Unique email address used as the login identifier.",
+    # )
+    username: Mapped[str] = mapped_column(
+        String(50),
         unique=True,
         index=True,
         nullable=False,
-        doc="Unique email address used as the login identifier.",
+        doc="Unique username used for authentication.",
     )
     hashed_password: Mapped[str] = mapped_column(
         String(255),
@@ -34,11 +36,6 @@ class User(Base, TimestampMixin):
 
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
 
-    full_name: Mapped[str | None] = mapped_column(
-        String(255),
-        nullable=True,
-        doc="Optional display full name of the user.",
-    )
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,
@@ -78,11 +75,11 @@ class User(Base, TimestampMixin):
         cascade="all, delete-orphan",
     )
 
-    last_login_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        doc="Timestamp of the most recent successful authentication.",
-    )
+    # last_login_at: Mapped[datetime | None] = mapped_column(
+    #     DateTime(timezone=True),
+    #     nullable=True,
+    #     doc="Timestamp of the most recent successful authentication.",
+    # )
 
     def __repr__(self) -> str:
         return f"<User id={self.id} email={self.email!r}>"
