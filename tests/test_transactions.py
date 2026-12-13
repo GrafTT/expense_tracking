@@ -1,24 +1,23 @@
 from fastapi.testclient import TestClient
+from uuid import uuid4
 
 
 def prepare_user_and_category(client: TestClient) -> tuple[dict, int]:
     """Create a user, authenticate and create an expense category."""
+    username = f"tx_{uuid4().hex[:10]}"
     client.post(
         "/api/v1/auth/register",
         json={
             "first_name": "Transaction",
             "last_name": "User",
-            "username": "transaction_user",
+            "username": username,
             "password": "StrongPass123",
         },
     )
 
     login = client.post(
         "/api/v1/auth/login",
-        json={
-            "username": "transaction_user",
-            "password": "StrongPass123",
-        },
+        json={"username": username, "password": "StrongPass123"},
     )
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 

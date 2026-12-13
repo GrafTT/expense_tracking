@@ -2,7 +2,7 @@ import enum
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, Enum, ForeignKey, Numeric, String
+from sqlalchemy import Boolean, Date, Enum, ForeignKey, Numeric, String, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -47,3 +47,7 @@ class RecurringPayment(Base, TimestampMixin):
 
     user = relationship("User", back_populates="recurring_payments")
     category = relationship("Category")
+
+    remind_days_before: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False
+    )

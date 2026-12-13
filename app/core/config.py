@@ -29,6 +29,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @property
+    def redis_url(self) -> str:
+        """Build the Redis connection URL."""
+        return f"redis://{self.redis_host}:{self.redis_port}/{self.redis_db}"
+
 
 @lru_cache
 def get_settings() -> Settings:

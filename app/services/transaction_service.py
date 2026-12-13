@@ -5,12 +5,13 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Category, Group, GroupMember, GroupRole, Transaction, User
+from app.models import Category, GroupMember, Transaction, User
 from app.schemas.transaction import (
     TransactionCreate,
     TransactionFilters,
     TransactionUpdate,
 )
+from app.services.event_service import publish_event
 
 
 class TransactionService:
@@ -124,6 +125,7 @@ class TransactionService:
         db.add(transaction)
         db.commit()
         db.refresh(transaction)
+        publish_event(user.id, "transaction.created", {"id": transaction.id, "amount": str(transaction.amount)})
         return transaction
 
     @staticmethod
@@ -229,6 +231,7 @@ class TransactionService:
 
         db.commit()
         db.refresh(transaction)
+        publish_event(user.id, "transaction.updated", {"id": transaction.id})
         return transaction
 
     @staticmethod
@@ -238,6 +241,7 @@ class TransactionService:
         user: User,
     ) -> None:
         """Delete a transaction if the current user owns it."""
+        transaction_id = transaction.id
         if transaction.user_id != user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -246,3 +250,4 @@ class TransactionService:
 
         db.delete(transaction)
         db.commit()
+        publish_event(user.id, "transaction.deleted", {"id": transaction_id})

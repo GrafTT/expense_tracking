@@ -61,7 +61,7 @@ def test_outsider_has_no_access(client, auth_headers) -> None:
 
 def test_owner_cannot_leave(client, auth_headers) -> None:
     owner = auth_headers("own4")
-    me = client.get("/api/v1/users/me", headers=owner).json()["id"]
+    me = client.get("/api/v1/users/my_profile", headers=owner).json()["id"]
     group_id = client.post(
         "/api/v1/groups", headers=owner, json={"name": "Solo"}
     ).json()["id"]

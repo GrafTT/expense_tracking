@@ -35,6 +35,6 @@ def test_login_without_user(client: TestClient) -> None:
 
 
 def test_protected_endpoint_without_token(client: TestClient) -> None:
-    response = client.get("/api/v1/users/me")
+    response = client.get("/api/v1/users/my_profile")
 
     assert response.status_code == 401
