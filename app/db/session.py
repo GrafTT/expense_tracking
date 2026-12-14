@@ -1,31 +1,33 @@
+"""Async database engine and session factory."""
+
 from collections.abc import AsyncGenerator
 
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
 settings = get_settings()
 
-engine = create_async_engine(
-    settings.database_url.replace("postgresql://", "postgresql+psycopg://"),
-    pool_pre_ping=True,
-    future=True,
+# Tests run on a fresh event loop per client, so pooled connections must not be reused
+engine_options: dict = (
+    {"poolclass": NullPool} if settings.app_env == "test" else {"pool_pre_ping": True}
 )
 
-AsyncSessionLocal = sessionmaker(
-    bind=engine,
+engine = create_async_engine(settings.database_url, **engine_options)
+
+SessionLocal = async_sessionmaker(
+    engine,
     class_=AsyncSession,
-    autoflush=False,
-    autocommit=False,
     expire_on_commit=False,
+    autoflush=False,
 )
+
+# Backward-compatible alias for modules that still use the old name
+AsyncSessionLocal = SessionLocal
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """Provide an async database session for one request."""
-    async with AsyncSessionLocal() as session:
-        try:
-            yield session
-        finally:
-            await session.close()
+    """Provide one async database session per request."""
+    async with SessionLocal() as session:
+        yield session

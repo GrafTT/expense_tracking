@@ -51,7 +51,7 @@ class RecurringService:
         await db.commit()
         await db.refresh(payment)
 
-        reminder_service.schedule(payment)
+        await reminder_service.schedule(payment)
         return payment
 
     @staticmethod
@@ -103,16 +103,16 @@ class RecurringService:
 
         await db.commit()
         await db.refresh(payment)
-        reminder_service.schedule(payment)
+        await reminder_service.schedule(payment)
         return payment
 
     @staticmethod
     async def delete(db: AsyncSession, payment: RecurringPayment) -> None:
         """Delete a payment and its timer."""
         payment_id = payment.id
-        db.delete(payment)
+        await db.delete(payment)
         await db.commit()
-        reminder_service.unschedule(payment_id)
+        await reminder_service.unschedule(payment_id)
 
     @staticmethod
     async def pay(
@@ -140,8 +140,8 @@ class RecurringService:
         await db.refresh(transaction)
         await db.refresh(payment)
 
-        reminder_service.schedule(payment)
-        publish_event(
+        await reminder_service.schedule(payment)
+        await publish_event(
             user.id,
             "transaction.created",
             {"id": transaction.id, "source": "recurring", "amount": str(transaction.amount)},

@@ -3,7 +3,9 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import InvalidTokenError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.security import decode_token
 from app.db.session import get_db
@@ -36,7 +38,12 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    user = await db.get(User, int(payload["sub"]))
+    result = await db.execute(
+        select(User)
+        .options(selectinload(User.refresh_tokens))
+        .where(User.id == int(payload["sub"]))
+    )
+    user = result.scalar_one_or_none()
 
     if user is None or not user.is_active:
         raise HTTPException(

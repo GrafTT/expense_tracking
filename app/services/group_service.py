@@ -64,6 +64,8 @@ class GroupService:
         db.add(group)
         await db.commit()
         await db.refresh(group)
+        # Reload with members to avoid lazy loading issues
+        await db.refresh(group, attribute_names=["members"])
         return group
 
     @staticmethod
@@ -89,7 +91,7 @@ class GroupService:
     @staticmethod
     async def delete(db: AsyncSession, group: Group) -> None:
         """Delete a group; its transactions stay with their authors."""
-        db.delete(group)
+        await db.delete(group)
         await db.commit()
 
     @staticmethod
@@ -150,5 +152,5 @@ class GroupService:
                 detail="Member not found",
             )
 
-        db.delete(membership)
+        await db.delete(membership)
         await db.commit()

@@ -14,6 +14,8 @@ class PaginationParams(BaseModel):
 
 
 class PaginatedResponse(BaseModel):
+    """Wrapper for paginated list responses."""
+
     items: list
     total: int
     page: int

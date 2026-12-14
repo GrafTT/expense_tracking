@@ -69,20 +69,131 @@ docker compose up --build
 
 ```text
 app/
-  core/       настройки, безопасность (JWT, хэши), зависимости FastAPI
-  db/         базовый класс моделей, engine, сессии
-  models/     SQLAlchemy-модели
-  schemas/    Pydantic-схемы запросов и ответов
-  routers/    HTTP-эндпоинты
-  services/   бизнес-логика и проверки прав
-  utils/      вспомогательные функции (даты регулярных платежей)
-  worker.py   воркер напоминаний
-alembic/      миграции
-tests/        автотесты
+  api/              HTTP-эндпоинты
+    __init__.py
+    analytics.py
+    auth.py
+    categories.py
+    export.py
+    groups.py
+    health.py
+    notifications.py
+    recurring.py
+    transactions.py
+    users.py
+    ws.py
+  core/             настройки, безопасность (JWT, хэши), зависимости
+    __init__.py
+    config.py
+    dependencies.py
+    redis_client.py
+    security.py
+  db/               базовый класс моделей, engine, сессии
+    __init__.py
+    base.py
+    session.py
+  models/           SQLAlchemy-модели
+    __init__.py
+    category.py
+    group.py
+    recurring_payment.py
+    refresh_token.py
+    transaction.py
+    user.py
+  schemas/          Pydantic-схемы запросов и ответов
+    __init__.py
+    analytics.py
+    auth.py
+    category.py
+    common.py
+    group.py
+    recurring.py
+    transaction.py
+    user.py
+  services/         бизнес-логика и проверки прав
+    __init__.py
+    analytics_service.py
+    auth_service.py
+    category_service.py
+    event_service.py
+    export_service.py
+    group_service.py
+    recurring_service.py
+    reminder_service.py
+    transaction_service.py
+  utils/            вспомогательные функции
+    __init__.py
+    dates.py
+  main.py           точка входа FastAPI
+  worker.py         воркер напоминаний
+alembic/            миграции базы данных
+alembic.ini         конфигурация Alembic
+app.db              SQLite для e2e-тестов (не коммитить)
+tests/              модульные и интеграционные тесты
+  conftest.py
+  helpers.py
+  test_analytics.py
+  test_auth.py
+  test_auth_flow.py
+  test_categories.py
+  test_crud.py
+  test_dates.py
+  test_export.py
+  test_groups.py
+  test_recurring.py
+  test_transactions.py
+  test_ws.py
+examples/
+  e2e/              сквозные тесты (End-to-End)
+    __init__.py
+    conftest.py
+    helpers.py
+    test_e2e_user_journey.py
+frontend/           React-приложение
+  Dockerfile
+  index.html
+  package.json
+  tsconfig.json
+  tailwind.config.js
+  vite.config.ts
+  .eslintrc.json
+  src/
+    App.tsx
+    AppRoutes.tsx
+    main.tsx
+    types.ts
+    index.css
+    vite-env.d.ts
+    components/
+      Login.tsx
+      Register.tsx
+      Profile.tsx
+      AddTransaction.tsx
+      TransactionList.tsx
+      EditTransaction.tsx
+      CategoryForm.tsx
+      CategoryList.tsx
+      GroupForm.tsx
+      GroupList.tsx
+      TransactionsPage.tsx
+    services/
+      api.ts
+.env.example        пример переменных окружения
+.gitignore          файлы, которые не коммитятся
+.dockerignore
+requirements.txt
+ruff.toml           конфигурация ruff
+pytest.ini          конфигурация pytest
+docker-compose.yml  конфигурация Docker Compose
+Dockerfile          образ API
+README.md           этот файл
 ```
 
 Роутеры только принимают запрос и вызывают сервис. Бизнес-логика, проверка владельца
 ресурса и членства в группе находятся в `services/`.
+
+Модульные тесты (`tests/`) покрывают API и бизнес-логику. Сквозные тесты (`examples/e2e/`)
+проверяют полный пользовательский путь через HTTP API.
 
 ## Модель данных (ERD)
 
@@ -241,19 +352,26 @@ docker compose exec api ruff format --check .
 
 Тесты запускаются в контейнере на отдельной БД `expense_tracker_test`: она создаётся
 автоматически, а таблицы очищаются перед каждым тестом. Redis подменяется на fakeredis.
-Текущее покрытие кода: 92%.
+
+Текущее покрытие API: ~90% функциональных тестов.
 
 | Файл | Что проверяет |
 |---|---|
-| `test_auth.py`, `test_auth_flow.py` | Регистрация, вход, refresh, выход, смена пароля, типы токенов |
-| `test_categories.py`, `test_crud.py` | CRUD категорий и транзакций, конфликты, изоляция пользователей, фильтры, сортировка, пагинация |
-| `test_groups.py` | Жизненный цикл группы, роли, права участника и посторонних |
-| `test_analytics.py` | Баланс, категории, периоды, диаграмма, аналитика группы |
-| `test_recurring.py`, `test_dates.py` | Регулярные платежи, таймеры Redis, напоминания, расчёт дат |
-| `test_export.py` | CSV и XLSX, фильтры, защита от формул |
+| `tests/test_auth.py`, `tests/test_auth_flow.py` | Регистрация, вход, refresh, выход, смена пароля, типы токенов |
+| `tests/test_categories.py`, `tests/test_crud.py` | CRUD категорий и транзакций, конфликты, изоляция пользователей, фильтры, сортировка, пагинация |
+| `tests/test_groups.py` | Жизненный цикл группы, роли, права участника и посторонних |
+| `tests/test_analytics.py` | Баланс, категории, периоды, диаграмма, аналитика группы |
+| `tests/test_recurring.py`, `tests/test_dates.py` | Регулярные платежи, таймеры Redis, напоминания, расчёт дат |
+| `tests/test_export.py` | CSV и XLSX, фильтры, защита от формул |
+| `tests/test_transactions.py` | Создание, валидация, фильтрация транзакций |
+| `tests/test_ws.py` | WebSocket-соединения, отклонение по неверному токену |
+| `examples/e2e/test_e2e_user_journey.py` | Полный пользовательский путь через HTTP API (e2e) |
 | `test_ws.py` | Отклонение WebSocket с неверным токеном |
 
 ## Сквозные тест-кейсы (ручная проверка)
+
+Автоматические сквозные тесты находятся в `examples/e2e/test_e2e_user_journey.py`.
+Запуск: `docker compose exec api pytest -v examples/e2e/test_e2e_user_journey.py`
 
 Проверяются в Swagger UI (http://localhost:8000/docs). Перед началом выполните
 `docker compose down -v && docker compose up --build`. Для авторизованных запросов нажмите

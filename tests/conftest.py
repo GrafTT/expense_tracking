@@ -1,18 +1,31 @@
+"""Shared pytest fixtures: isolated test database, fake Redis, async API client."""
+
 import os
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import fakeredis
+import httpx
 import pytest
+import pytest_asyncio
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+# Must be set before the application settings are imported (enables NullPool)
+os.environ["APP_ENV"] = "test"
+
+# Synchronous driver used only for admin tasks: create DB, build schema, truncate
+SYNC_DRIVER = "postgresql+psycopg"
+
 
 def _prepare_test_database() -> str:
-    """Create the *_test database if needed and return its URL."""
+    """Create the *_test database if needed and return its URL (app driver kept)."""
     url = make_url(os.environ["DATABASE_URL"])
     test_name = f"{url.database}_test"
 
-    admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    admin = create_engine(
+        url.set(database="postgres", drivername=SYNC_DRIVER),
+        isolation_level="AUTOCOMMIT",
+    )
     with admin.connect() as conn:
         exists = conn.scalar(
             text("SELECT 1 FROM pg_database WHERE datname = :name"),
@@ -25,55 +38,63 @@ def _prepare_test_database() -> str:
     return url.set(database=test_name).render_as_string(hide_password=False)
 
 
-# Must run before the application (and its settings/engine) is imported.
+# Must run before the application (and its engine) is imported
 os.environ["DATABASE_URL"] = _prepare_test_database()
-
-from fastapi.testclient import TestClient  # noqa: E402
 
 from app import models  # noqa: E402,F401
 from app.core import redis_client  # noqa: E402
 from app.db.base import Base  # noqa: E402
-from app.db.session import engine  # noqa: E402
 from app.main import app  # noqa: E402
+
+sync_engine = create_engine(make_url(os.environ["DATABASE_URL"]).set(drivername=SYNC_DRIVER))
 
 
 @pytest.fixture(scope="session", autouse=True)
 def database_schema():
     """Create a fresh schema in the test database once per session."""
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    Base.metadata.drop_all(sync_engine)
+    Base.metadata.create_all(sync_engine)
     yield
-    engine.dispose()
+    sync_engine.dispose()
 
 
 @pytest.fixture(autouse=True)
 def clean_tables(database_schema) -> None:
     """Empty all tables before every test."""
     tables = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
-    with engine.begin() as conn:
+    with sync_engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture(autouse=True)
 def fake_redis(monkeypatch: pytest.MonkeyPatch) -> fakeredis.FakeRedis:
-    """Replace the Redis client with an in-memory fake."""
-    server = fakeredis.FakeRedis(decode_responses=True)
-    monkeypatch.setattr(redis_client, "get_redis", lambda: server)
-    return server
+    """Replace Redis with an in-memory fake shared by the app and the tests."""
+    server = fakeredis.FakeServer()
+    monkeypatch.setattr(
+        redis_client,
+        "get_redis",
+        lambda: fakeredis.FakeAsyncRedis(server=server, decode_responses=True),
+    )
+    # Sync handle to the same server, convenient for assertions in tests
+    return fakeredis.FakeRedis(server=server, decode_responses=True)
+
+
+@pytest_asyncio.fixture
+async def client() -> AsyncIterator[httpx.AsyncClient]:
+    """Return an async API client that talks to the ASGI app directly."""
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as test_client:
+        yield test_client
 
 
 @pytest.fixture
-def client() -> TestClient:
-    """Return a synchronous API test client."""
-    return TestClient(app)
+def auth_headers(
+    client: httpx.AsyncClient,
+) -> Callable[[str], Awaitable[dict[str, str]]]:
+    """Return an async factory: registers a user and returns Bearer headers."""
 
-
-@pytest.fixture
-def auth_headers(client: TestClient) -> Callable[[str], dict[str, str]]:
-    """Return a factory that registers a user and gives Bearer headers."""
-
-    def factory(username: str) -> dict[str, str]:
-        client.post(
+    async def factory(username: str) -> dict[str, str]:
+        await client.post(
             "/api/v1/auth/register",
             json={
                 "first_name": "Test",
@@ -82,7 +103,7 @@ def auth_headers(client: TestClient) -> Callable[[str], dict[str, str]]:
                 "password": "StrongPass123",
             },
         )
-        login = client.post(
+        login = await client.post(
             "/api/v1/auth/login",
             json={"username": username, "password": "StrongPass123"},
         )

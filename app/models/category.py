@@ -7,6 +7,8 @@ from app.db.base import Base, TimestampMixin
 
 
 class TransactionType(str, enum.Enum):
+    """Direction of a transaction."""
+
     INCOME = "income"
     EXPENSE = "expense"
 

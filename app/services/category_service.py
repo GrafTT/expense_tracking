@@ -1,8 +1,8 @@
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Category, TransactionType, User
+from app.models import Category, Transaction, TransactionType, User
 from app.schemas.category import CategoryCreate, CategoryUpdate
 
 
@@ -31,6 +31,12 @@ class CategoryService:
             )
 
         return category
+
+    @staticmethod
+    async def _has_transactions(db: AsyncSession, category_id: int) -> bool:
+        """Return True if the category is used by at least one transaction."""
+        result = await db.scalar(select(exists().where(Transaction.category_id == category_id)))
+        return bool(result)
 
     @staticmethod
     async def create(db: AsyncSession, user: User, payload: CategoryCreate) -> Category:
@@ -108,7 +114,8 @@ class CategoryService:
                 detail="Category with this name and type already exists",
             )
 
-        if new_type != category.type and category.transactions:
+        has_transactions = await CategoryService._has_transactions(db, category.id)
+        if new_type != category.type and has_transactions:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Cannot change the type of a category that has transactions",
@@ -123,11 +130,11 @@ class CategoryService:
     @staticmethod
     async def delete(db: AsyncSession, category: Category) -> None:
         """Delete a category if it has no transactions."""
-        if category.transactions:
+        if await CategoryService._has_transactions(db, category.id):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Category has transactions and cannot be deleted",
             )
 
-        db.delete(category)
+        await db.delete(category)
         await db.commit()

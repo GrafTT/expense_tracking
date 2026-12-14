@@ -122,7 +122,7 @@ class TransactionService:
         db.add(transaction)
         await db.commit()
         await db.refresh(transaction)
-        publish_event(
+        await publish_event(
             user.id,
             "transaction.created",
             {"id": transaction.id, "amount": str(transaction.amount)},
@@ -138,6 +138,11 @@ class TransactionService:
         size: int,
     ) -> tuple[list[Transaction], int]:
         """Return accessible transactions with filters, sorting and pagination."""
+        if filters.date_from and filters.date_to and filters.date_from > filters.date_to:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="date_from must be earlier than or equal to date_to",
+            )
         membership_group_ids = select(GroupMember.group_id).where(GroupMember.user_id == user.id)
 
         statement = select(Transaction).where(
@@ -217,7 +222,7 @@ class TransactionService:
 
         await db.commit()
         await db.refresh(transaction)
-        publish_event(user.id, "transaction.updated", {"id": transaction.id})
+        await publish_event(user.id, "transaction.updated", {"id": transaction.id})
         return transaction
 
     @staticmethod
@@ -234,6 +239,6 @@ class TransactionService:
                 detail="You can delete only your own transactions",
             )
 
-        db.delete(transaction)
+        await db.delete(transaction)
         await db.commit()
-        publish_event(user.id, "transaction.deleted", {"id": transaction_id})
+        await publish_event(user.id, "transaction.deleted", {"id": transaction_id})

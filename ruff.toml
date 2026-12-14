@@ -1,0 +1,13 @@
+line-length = 100
+target-version = "py312"
+exclude = ["alembic/versions"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "N", "ASYNC", "D1"]
+ignore = ["UP042", "D100", "D104", "D105", "D106", "D107"]
+
+[lint.per-file-ignores]
+"conftest.py" = ["E402"]
+"tests/**" = ["D1"]
+"examples/**" = ["D1"]
+"alembic/**" = ["F401", "F403", "D1"]

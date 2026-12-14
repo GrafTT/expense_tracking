@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
 from jwt import InvalidTokenError
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import (
@@ -45,7 +46,14 @@ class AuthService:
         )
 
         db.add(user)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError as exc:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username is already taken",
+            ) from exc
         await db.refresh(user)
         return user
 
@@ -96,7 +104,7 @@ class AuthService:
         result = await db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
         stored_token = result.scalar_one_or_none()
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         if (
             stored_token is None
@@ -110,6 +118,11 @@ class AuthService:
 
         try:
             token_payload = decode_token(payload.refresh_token, "refresh")
+            if int(token_payload["sub"]) != stored_token.user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid or expired refresh token",
+                )
         except InvalidTokenError as exc:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -135,7 +148,7 @@ class AuthService:
         stored_token = result.scalar_one_or_none()
 
         if stored_token is not None and stored_token.revoked_at is None:
-            stored_token.revoked_at = datetime.now(timezone.utc)
+            stored_token.revoked_at = datetime.now(UTC)
             await db.commit()
 
     @staticmethod
@@ -154,17 +167,17 @@ class AuthService:
                 detail="Current password is incorrect",
             )
 
-        if payload.current_password == payload.new_password:
+        if payload.current_password.get_secret_value() == payload.new_password.get_secret_value():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="New password must be different",
             )
 
         user.hashed_password = hash_password(payload.new_password.get_secret_value())
-        db.add(user)
 
-        for token in user.refresh_tokens:
-            if token.revoked_at is None:
-                token.revoked_at = datetime.now(timezone.utc)
-
+        await db.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(UTC))
+        )
         await db.commit()
