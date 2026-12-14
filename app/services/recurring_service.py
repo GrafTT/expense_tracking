@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import RecurringPayment, Transaction, User
 from app.schemas.recurring import RecurringCreate, RecurringUpdate
@@ -16,14 +16,15 @@ class RecurringService:
     """Business logic for recurring payments."""
 
     @staticmethod
-    def get_owned(db: Session, payment_id: int, user: User) -> RecurringPayment:
+    async def get_owned(db: AsyncSession, payment_id: int, user: User) -> RecurringPayment:
         """Return a payment owned by the user or raise 404."""
-        payment = db.scalar(
+        result = await db.execute(
             select(RecurringPayment).where(
                 RecurringPayment.id == payment_id,
                 RecurringPayment.user_id == user.id,
             )
         )
+        payment = result.scalar_one_or_none()
         if payment is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -32,9 +33,9 @@ class RecurringService:
         return payment
 
     @staticmethod
-    def create(db: Session, user: User, payload: RecurringCreate) -> RecurringPayment:
+    async def create(db: AsyncSession, user: User, payload: RecurringCreate) -> RecurringPayment:
         """Create a recurring payment and schedule its reminder."""
-        TransactionService._get_category(db, payload.category_id, user, payload.type)
+        await TransactionService._get_category(db, payload.category_id, user, payload.type)
 
         payment = RecurringPayment(
             title=payload.title.strip(),
@@ -47,41 +48,41 @@ class RecurringService:
             user_id=user.id,
         )
         db.add(payment)
-        db.commit()
-        db.refresh(payment)
+        await db.commit()
+        await db.refresh(payment)
 
         reminder_service.schedule(payment)
         return payment
 
     @staticmethod
-    def list_payments(
-        db: Session, user: User, is_active: bool | None
+    async def list_payments(
+        db: AsyncSession, user: User, is_active: bool | None
     ) -> list[RecurringPayment]:
         """Return the user's payments ordered by due date."""
         statement = select(RecurringPayment).where(RecurringPayment.user_id == user.id)
         if is_active is not None:
             statement = statement.where(RecurringPayment.is_active == is_active)
-        return list(db.scalars(statement.order_by(RecurringPayment.next_due_date)))
+        result = await db.scalars(statement.order_by(RecurringPayment.next_due_date))
+        return list(result.all())
 
     @staticmethod
-    def upcoming(db: Session, user: User, days: int) -> list[RecurringPayment]:
+    async def upcoming(db: AsyncSession, user: User, days: int) -> list[RecurringPayment]:
         """Return active payments due within the next N days."""
         limit = date.today() + timedelta(days=days)
-        return list(
-            db.scalars(
-                select(RecurringPayment)
-                .where(
-                    RecurringPayment.user_id == user.id,
-                    RecurringPayment.is_active.is_(True),
-                    RecurringPayment.next_due_date <= limit,
-                )
-                .order_by(RecurringPayment.next_due_date)
+        result = await db.scalars(
+            select(RecurringPayment)
+            .where(
+                RecurringPayment.user_id == user.id,
+                RecurringPayment.is_active.is_(True),
+                RecurringPayment.next_due_date <= limit,
             )
+            .order_by(RecurringPayment.next_due_date)
         )
+        return list(result.all())
 
     @staticmethod
-    def update(
-        db: Session,
+    async def update(
+        db: AsyncSession,
         payment: RecurringPayment,
         user: User,
         payload: RecurringUpdate,
@@ -90,7 +91,7 @@ class RecurringService:
         data = payload.model_dump(exclude_unset=True)
 
         if "category_id" in data or "type" in data:
-            TransactionService._get_category(
+            await TransactionService._get_category(
                 db,
                 data.get("category_id", payment.category_id),
                 user,
@@ -100,22 +101,22 @@ class RecurringService:
         for field, value in data.items():
             setattr(payment, field, value)
 
-        db.commit()
-        db.refresh(payment)
+        await db.commit()
+        await db.refresh(payment)
         reminder_service.schedule(payment)
         return payment
 
     @staticmethod
-    def delete(db: Session, payment: RecurringPayment) -> None:
+    async def delete(db: AsyncSession, payment: RecurringPayment) -> None:
         """Delete a payment and its timer."""
         payment_id = payment.id
         db.delete(payment)
-        db.commit()
+        await db.commit()
         reminder_service.unschedule(payment_id)
 
     @staticmethod
-    def pay(
-        db: Session, payment: RecurringPayment, user: User
+    async def pay(
+        db: AsyncSession, payment: RecurringPayment, user: User
     ) -> tuple[Transaction, RecurringPayment]:
         """Record the payment as a transaction and move to the next period."""
         if not payment.is_active:
@@ -135,9 +136,9 @@ class RecurringService:
         payment.next_due_date = next_due_date(payment.next_due_date, payment.frequency)
 
         db.add(transaction)
-        db.commit()
-        db.refresh(transaction)
-        db.refresh(payment)
+        await db.commit()
+        await db.refresh(transaction)
+        await db.refresh(payment)
 
         reminder_service.schedule(payment)
         publish_event(

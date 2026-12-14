@@ -1,5 +1,6 @@
-from fastapi.testclient import TestClient
 from uuid import uuid4
+
+from fastapi.testclient import TestClient
 
 
 def prepare_user_and_category(client: TestClient) -> tuple[dict, int]:

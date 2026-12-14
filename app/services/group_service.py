@@ -1,6 +1,7 @@
 from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models import Group, GroupMember, GroupRole, User
 from app.schemas.group import GroupCreate, GroupUpdate, MemberAdd
@@ -10,29 +11,30 @@ class GroupService:
     """Business logic for groups and memberships."""
 
     @staticmethod
-    def get_membership(
-        db: Session,
+    async def get_membership(
+        db: AsyncSession,
         group_id: int,
         user_id: int,
     ) -> GroupMember | None:
         """Return a membership record if it exists."""
-        return db.scalar(
+        result = await db.execute(
             select(GroupMember).where(
                 GroupMember.group_id == group_id,
                 GroupMember.user_id == user_id,
             )
         )
+        return result.scalar_one_or_none()
 
     @staticmethod
-    def get_for_member(db: Session, group_id: int, user: User) -> Group:
+    async def get_for_member(db: AsyncSession, group_id: int, user: User) -> Group:
         """Return a group if the user is a member, otherwise 404."""
-        group = db.scalar(
-            select(Group)
-            .options(selectinload(Group.members))
-            .where(Group.id == group_id)
+        result = await db.execute(
+            select(Group).options(selectinload(Group.members)).where(Group.id == group_id)
         )
+        group = result.scalar_one_or_none()
 
-        if group is None or GroupService.get_membership(db, group_id, user.id) is None:
+        membership = await GroupService.get_membership(db, group_id, user.id)
+        if group is None or membership is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Group not found",
@@ -41,9 +43,9 @@ class GroupService:
         return group
 
     @staticmethod
-    def get_for_owner(db: Session, group_id: int, user: User) -> Group:
+    async def get_for_owner(db: AsyncSession, group_id: int, user: User) -> Group:
         """Return a group only if the user is its owner."""
-        group = GroupService.get_for_member(db, group_id, user)
+        group = await GroupService.get_for_member(db, group_id, user)
 
         if group.owner_id != user.id:
             raise HTTPException(
@@ -54,49 +56,47 @@ class GroupService:
         return group
 
     @staticmethod
-    def create(db: Session, user: User, payload: GroupCreate) -> Group:
+    async def create(db: AsyncSession, user: User, payload: GroupCreate) -> Group:
         """Create a group and make the creator its owner."""
         group = Group(name=payload.name.strip(), owner_id=user.id)
         group.members.append(GroupMember(user_id=user.id, role=GroupRole.OWNER))
 
         db.add(group)
-        db.commit()
-        db.refresh(group)
+        await db.commit()
+        await db.refresh(group)
         return group
 
     @staticmethod
-    def list_for_user(db: Session, user: User) -> list[Group]:
+    async def list_for_user(db: AsyncSession, user: User) -> list[Group]:
         """Return all groups where the user is a member."""
-        return list(
-            db.scalars(
-                select(Group)
-                .options(selectinload(Group.members))
-                .join(GroupMember, GroupMember.group_id == Group.id)
-                .where(GroupMember.user_id == user.id)
-                .order_by(Group.name)
-            )
+        result = await db.scalars(
+            select(Group)
+            .options(selectinload(Group.members))
+            .join(GroupMember, GroupMember.group_id == Group.id)
+            .where(GroupMember.user_id == user.id)
+            .order_by(Group.name)
         )
+        return list(result.all())
 
     @staticmethod
-    def rename(db: Session, group: Group, payload: GroupUpdate) -> Group:
+    async def rename(db: AsyncSession, group: Group, payload: GroupUpdate) -> Group:
         """Rename a group."""
         group.name = payload.name.strip()
-        db.commit()
-        db.refresh(group)
+        await db.commit()
+        await db.refresh(group)
         return group
 
     @staticmethod
-    def delete(db: Session, group: Group) -> None:
+    async def delete(db: AsyncSession, group: Group) -> None:
         """Delete a group; its transactions stay with their authors."""
         db.delete(group)
-        db.commit()
+        await db.commit()
 
     @staticmethod
-    def add_member(db: Session, group: Group, payload: MemberAdd) -> Group:
+    async def add_member(db: AsyncSession, group: Group, payload: MemberAdd) -> Group:
         """Add a user to a group by username."""
-        target = db.scalar(
-            select(User).where(User.username == payload.username.lower())
-        )
+        result = await db.execute(select(User).where(User.username == payload.username.lower()))
+        target = result.scalar_one_or_none()
 
         if target is None or not target.is_active:
             raise HTTPException(
@@ -104,7 +104,8 @@ class GroupService:
                 detail="User not found",
             )
 
-        if GroupService.get_membership(db, group.id, target.id) is not None:
+        membership = await GroupService.get_membership(db, group.id, target.id)
+        if membership is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="User is already a member",
@@ -117,13 +118,13 @@ class GroupService:
                 role=GroupRole.MEMBER,
             )
         )
-        db.commit()
-        db.refresh(group)
+        await db.commit()
+        await db.refresh(group)
         return group
 
     @staticmethod
-    def remove_member(
-        db: Session,
+    async def remove_member(
+        db: AsyncSession,
         group: Group,
         actor: User,
         user_id: int,
@@ -141,7 +142,7 @@ class GroupService:
                 detail="Owner cannot leave the group; delete it instead",
             )
 
-        membership = GroupService.get_membership(db, group.id, user_id)
+        membership = await GroupService.get_membership(db, group.id, user_id)
 
         if membership is None:
             raise HTTPException(
@@ -150,4 +151,4 @@ class GroupService:
             )
 
         db.delete(membership)
-        db.commit()
+        await db.commit()

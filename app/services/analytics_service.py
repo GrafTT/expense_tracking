@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import Select, case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Category, Transaction, TransactionType
 from app.schemas.analytics import (
@@ -41,8 +41,8 @@ class AnalyticsService:
         return statement
 
     @staticmethod
-    def summary(
-        db: Session,
+    async def summary(
+        db: AsyncSession,
         user_id: int | None,
         group_id: int | None,
         date_from: date | None,
@@ -76,7 +76,8 @@ class AnalyticsService:
             date_to,
         )
 
-        total_income, total_expense = db.execute(statement).one()
+        result = await db.execute(statement)
+        total_income, total_expense = result.one()
 
         return SummaryRead(
             total_income=total_income,
@@ -87,8 +88,8 @@ class AnalyticsService:
         )
 
     @staticmethod
-    def by_category(
-        db: Session,
+    async def by_category(
+        db: AsyncSession,
         user_id: int | None,
         group_id: int | None,
         transaction_type: TransactionType,
@@ -99,12 +100,12 @@ class AnalyticsService:
         total_sum = func.sum(Transaction.amount)
 
         statement = (
-          select(Category.id, Category.name, total_sum)
-          .select_from(Transaction)
-          .join(Category, Category.id == Transaction.category_id)
-          .where(Transaction.type == transaction_type)
-          .group_by(Category.id, Category.name)
-          .order_by(total_sum.desc())
+            select(Category.id, Category.name, total_sum)
+            .select_from(Transaction)
+            .join(Category, Category.id == Transaction.category_id)
+            .where(Transaction.type == transaction_type)
+            .group_by(Category.id, Category.name)
+            .order_by(total_sum.desc())
         )
         statement = AnalyticsService._apply_scope(
             statement,
@@ -114,7 +115,8 @@ class AnalyticsService:
             date_to,
         )
 
-        rows = db.execute(statement).all()
+        result = await db.execute(statement)
+        rows = result.all()
         grand_total = sum((row[2] for row in rows), ZERO)
 
         return [
@@ -123,17 +125,15 @@ class AnalyticsService:
                 category_name=row[1],
                 total=row[2],
                 percent=(
-                    (row[2] / grand_total * 100).quantize(Decimal("0.01"))
-                    if grand_total
-                    else ZERO
+                    (row[2] / grand_total * 100).quantize(Decimal("0.01")) if grand_total else ZERO
                 ),
             )
             for row in rows
         ]
 
     @staticmethod
-    def by_period(
-        db: Session,
+    async def by_period(
+        db: AsyncSession,
         user_id: int | None,
         group_id: int | None,
         group_by: str,
@@ -162,11 +162,7 @@ class AnalyticsService:
             0,
         )
 
-        statement = (
-            select(bucket, income, expense)
-            .group_by(bucket)
-            .order_by(bucket)
-        )
+        statement = select(bucket, income, expense).group_by(bucket).order_by(bucket)
         statement = AnalyticsService._apply_scope(
             statement,
             user_id,
@@ -175,14 +171,14 @@ class AnalyticsService:
             date_to,
         )
 
+        result = await db.execute(statement)
         return [
-            PeriodStat(period=row[0].date(), income=row[1], expense=row[2])
-            for row in db.execute(statement).all()
+            PeriodStat(period=row[0].date(), income=row[1], expense=row[2]) for row in result.all()
         ]
 
     @staticmethod
-    def chart(
-        db: Session,
+    async def chart(
+        db: AsyncSession,
         user_id: int | None,
         group_id: int | None,
         transaction_type: TransactionType,
@@ -190,7 +186,7 @@ class AnalyticsService:
         date_to: date | None,
     ) -> ChartData:
         """Return pie-chart labels and values."""
-        stats = AnalyticsService.by_category(
+        stats = await AnalyticsService.by_category(
             db,
             user_id,
             group_id,

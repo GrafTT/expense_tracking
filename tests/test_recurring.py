@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 from app.db.session import SessionLocal
@@ -117,14 +117,16 @@ def test_upcoming_filter(client, auth_headers) -> None:
     near = client.get("/api/v1/recurring-payments/upcoming?days=7", headers=headers).json()
 
     assert [item["title"] for item in near] == ["Internet"]
-    assert client.get("/api/v1/recurring-payments/upcoming?days=0", headers=headers).status_code == 422
+    assert (
+        client.get("/api/v1/recurring-payments/upcoming?days=0", headers=headers).status_code == 422
+    )
 
 
 def test_worker_fires_reminder_once(client, auth_headers) -> None:
     headers, category_id = _setup(client, auth_headers)
     payment_id = _create(client, headers, category_id)["id"]
 
-    future = datetime.now(timezone.utc) + timedelta(days=30)
+    future = datetime.now(UTC) + timedelta(days=30)
     with SessionLocal() as db:
         first = reminder_service.process_due(db, future)
         second = reminder_service.process_due(db, future)

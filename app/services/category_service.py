@@ -1,6 +1,6 @@
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Category, TransactionType, User
 from app.schemas.category import CategoryCreate, CategoryUpdate
@@ -10,18 +10,19 @@ class CategoryService:
     """Business logic for transaction categories."""
 
     @staticmethod
-    def get_owned_category(
-        db: Session,
+    async def get_owned_category(
+        db: AsyncSession,
         category_id: int,
         user: User,
     ) -> Category:
         """Return a category owned by the user or raise 404."""
-        category = db.scalar(
+        result = await db.execute(
             select(Category).where(
                 Category.id == category_id,
                 Category.user_id == user.id,
             )
         )
+        category = result.scalar_one_or_none()
 
         if category is None:
             raise HTTPException(
@@ -32,15 +33,15 @@ class CategoryService:
         return category
 
     @staticmethod
-    def create(db: Session, user: User, payload: CategoryCreate) -> Category:
+    async def create(db: AsyncSession, user: User, payload: CategoryCreate) -> Category:
         """Create a category for the current user."""
-        exists = db.scalar(
-            select(Category).where(
-                Category.user_id == user.id,
-                Category.name == payload.name.strip(),
-                Category.type == payload.type,
-            )
+        stmt = select(Category).where(
+            Category.user_id == user.id,
+            Category.name == payload.name.strip(),
+            Category.type == payload.type,
         )
+        result = await db.execute(stmt)
+        exists = result.scalar_one_or_none()
 
         if exists is not None:
             raise HTTPException(
@@ -55,13 +56,13 @@ class CategoryService:
         )
 
         db.add(category)
-        db.commit()
-        db.refresh(category)
+        await db.commit()
+        await db.refresh(category)
         return category
 
     @staticmethod
-    def list_categories(
-        db: Session,
+    async def list_categories(
+        db: AsyncSession,
         user: User,
         category_type: TransactionType | None,
         page: int,
@@ -73,39 +74,54 @@ class CategoryService:
         if category_type is not None:
             statement = statement.where(Category.type == category_type)
 
-        total = db.scalar(
-            select(func.count()).select_from(statement.subquery())
-        ) or 0
+        total_result = await db.execute(select(func.count()).select_from(statement.subquery()))
+        total = total_result.scalar_one() or 0
 
-        categories = list(
-            db.scalars(
-                statement.order_by(Category.name).limit(size).offset(
-                    (page - 1) * size
-                )
-            )
+        categories_result = await db.scalars(
+            statement.order_by(Category.name).limit(size).offset((page - 1) * size)
         )
+        categories = list(categories_result.all())
 
         return categories, total
 
     @staticmethod
-    def update(
-        db: Session,
+    async def update(
+        db: AsyncSession,
         category: Category,
         payload: CategoryUpdate,
     ) -> Category:
-        """Update category name and/or type."""
-        if payload.name is not None:
-            category.name = payload.name.strip()
+        """Update category name and/or type, keeping data consistent."""
+        new_name = payload.name.strip() if payload.name is not None else category.name
+        new_type = payload.type if payload.type is not None else category.type
 
-        if payload.type is not None:
-            category.type = payload.type
+        stmt_dup = select(Category.id).where(
+            Category.user_id == category.user_id,
+            Category.name == new_name,
+            Category.type == new_type,
+            Category.id != category.id,
+        )
+        result_dup = await db.execute(stmt_dup)
+        duplicate = result_dup.scalar_one_or_none()
+        if duplicate is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Category with this name and type already exists",
+            )
 
-        db.commit()
-        db.refresh(category)
+        if new_type != category.type and category.transactions:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot change the type of a category that has transactions",
+            )
+
+        category.name = new_name
+        category.type = new_type
+        await db.commit()
+        await db.refresh(category)
         return category
 
     @staticmethod
-    def delete(db: Session, category: Category) -> None:
+    async def delete(db: AsyncSession, category: Category) -> None:
         """Delete a category if it has no transactions."""
         if category.transactions:
             raise HTTPException(
@@ -114,4 +130,4 @@ class CategoryService:
             )
 
         db.delete(category)
-        db.commit()
+        await db.commit()

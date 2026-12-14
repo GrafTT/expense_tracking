@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any
 from uuid import uuid4
@@ -33,7 +33,7 @@ def create_token(
     expires_delta: timedelta,
 ) -> tuple[str, datetime]:
     """Create a signed JWT and return it with its expiration datetime."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + expires_delta
     payload: dict[str, Any] = {
         "sub": subject,

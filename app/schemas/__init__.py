@@ -4,6 +4,7 @@ from app.schemas import (
     category,
     common,
     group,
+    recurring,
     transaction,
     user,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "category",
     "common",
     "group",
+    "recurring",
     "transaction",
     "user",
 ]

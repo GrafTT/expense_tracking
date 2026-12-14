@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException, status
 from jwt import InvalidTokenError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import (
     create_access_token,
@@ -22,16 +22,16 @@ class AuthService:
     """Handles registration, authentication and token lifecycle."""
 
     @staticmethod
-    def get_by_username(db: Session, username: str) -> User | None:
+    async def get_by_username(db: AsyncSession, username: str) -> User | None:
         """Return an active user by username."""
-        return db.scalar(
-            select(User).where(User.username == username.lower())
-        )
+        result = await db.execute(select(User).where(User.username == username.lower()))
+        return result.scalar_one_or_none()
 
     @staticmethod
-    def register(db: Session, payload: UserCreate) -> User:
+    async def register(db: AsyncSession, payload: UserCreate) -> User:
         """Create a new user with a hashed password."""
-        if AuthService.get_by_username(db, payload.username) is not None:
+        existing = await AuthService.get_by_username(db, payload.username)
+        if existing is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Username is already taken",
@@ -45,14 +45,14 @@ class AuthService:
         )
 
         db.add(user)
-        db.commit()
-        db.refresh(user)
+        await db.commit()
+        await db.refresh(user)
         return user
 
     @staticmethod
-    def authenticate(db: Session, payload: LoginRequest) -> User:
+    async def authenticate(db: AsyncSession, payload: LoginRequest) -> User:
         """Validate credentials and return the user."""
-        user = AuthService.get_by_username(db, payload.username)
+        user = await AuthService.get_by_username(db, payload.username)
 
         if (
             user is None
@@ -70,7 +70,7 @@ class AuthService:
         return user
 
     @staticmethod
-    def issue_tokens(db: Session, user: User) -> tuple[str, str, datetime, datetime]:
+    async def issue_tokens(db: AsyncSession, user: User) -> tuple[str, str, datetime, datetime]:
         """Create and persist a refresh token, then return both tokens."""
         access_token, access_expires_at = create_access_token(user.id)
         refresh_token, refresh_expires_at = create_refresh_token(user.id)
@@ -82,18 +82,19 @@ class AuthService:
                 expires_at=refresh_expires_at,
             )
         )
-        db.commit()
+        await db.commit()
 
         return access_token, refresh_token, access_expires_at, refresh_expires_at
 
     @staticmethod
-    def refresh_access_token(db: Session, payload: RefreshRequest) -> tuple[str, datetime]:
+    async def refresh_access_token(
+        db: AsyncSession, payload: RefreshRequest
+    ) -> tuple[str, datetime]:
         """Validate a refresh token and issue a new access token."""
         token_hash = hash_token(payload.refresh_token)
 
-        stored_token = db.scalar(
-            select(RefreshToken).where(RefreshToken.token_hash == token_hash)
-        )
+        result = await db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
+        stored_token = result.scalar_one_or_none()
 
         now = datetime.now(timezone.utc)
 
@@ -115,7 +116,7 @@ class AuthService:
                 detail="Invalid or expired refresh token",
             ) from exc
 
-        user = db.get(User, int(token_payload["sub"]))
+        user = await db.get(User, int(token_payload["sub"]))
 
         if user is None or not user.is_active:
             raise HTTPException(
@@ -127,20 +128,19 @@ class AuthService:
         return access_token, access_expires_at
 
     @staticmethod
-    def revoke_refresh_token(db: Session, refresh_token: str) -> None:
+    async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> None:
         """Revoke one refresh token if it exists and is active."""
         token_hash = hash_token(refresh_token)
-        stored_token = db.scalar(
-            select(RefreshToken).where(RefreshToken.token_hash == token_hash)
-        )
+        result = await db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
+        stored_token = result.scalar_one_or_none()
 
         if stored_token is not None and stored_token.revoked_at is None:
             stored_token.revoked_at = datetime.now(timezone.utc)
-            db.commit()
+            await db.commit()
 
     @staticmethod
-    def change_password(
-        db: Session,
+    async def change_password(
+        db: AsyncSession,
         user: User,
         payload: PasswordChange,
     ) -> None:
@@ -160,13 +160,11 @@ class AuthService:
                 detail="New password must be different",
             )
 
-        user.hashed_password = hash_password(
-            payload.new_password.get_secret_value()
-        )
+        user.hashed_password = hash_password(payload.new_password.get_secret_value())
         db.add(user)
 
         for token in user.refresh_tokens:
             if token.revoked_at is None:
                 token.revoked_at = datetime.now(timezone.utc)
 
-        db.commit()
+        await db.commit()

@@ -21,9 +21,7 @@ def _seed(client, headers, group_id=None) -> None:
         }
         if group_id is not None:
             payload["group_id"] = group_id
-        assert client.post(
-            "/api/v1/transactions", headers=headers, json=payload
-        ).status_code == 201
+        assert client.post("/api/v1/transactions", headers=headers, json=payload).status_code == 201
 
 
 def test_summary(client, auth_headers) -> None:
@@ -53,14 +51,10 @@ def test_by_period_and_date_filter(client, auth_headers) -> None:
     headers = auth_headers("an_user3")
     _seed(client, headers)
 
-    periods = client.get(
-        "/api/v1/analytics/by-period?group_by=month", headers=headers
-    ).json()
+    periods = client.get("/api/v1/analytics/by-period?group_by=month", headers=headers).json()
     assert len(periods) == 1
 
-    empty = client.get(
-        "/api/v1/analytics/summary?date_from=2026-12-01", headers=headers
-    ).json()
+    empty = client.get("/api/v1/analytics/summary?date_from=2026-12-01", headers=headers).json()
     assert float(empty["balance"]) == 0.0
 
 
@@ -74,9 +68,7 @@ def test_group_analytics_shared_by_members(client, auth_headers) -> None:
     owner = auth_headers("an_owner")
     member = auth_headers("an_member")
 
-    group_id = client.post(
-        "/api/v1/groups", headers=owner, json={"name": "Family"}
-    ).json()["id"]
+    group_id = client.post("/api/v1/groups", headers=owner, json={"name": "Family"}).json()["id"]
     client.post(
         f"/api/v1/groups/{group_id}/members",
         headers=owner,
@@ -84,20 +76,14 @@ def test_group_analytics_shared_by_members(client, auth_headers) -> None:
     )
     _seed(client, owner, group_id=group_id)
 
-    data = client.get(
-        f"/api/v1/groups/{group_id}/analytics/summary", headers=member
-    ).json()
+    data = client.get(f"/api/v1/groups/{group_id}/analytics/summary", headers=member).json()
     assert float(data["total_expense"]) == 1000.0
 
 
 def test_group_analytics_forbidden_for_outsider(client, auth_headers) -> None:
     owner = auth_headers("an_owner2")
     outsider = auth_headers("an_out2")
-    group_id = client.post(
-        "/api/v1/groups", headers=owner, json={"name": "Closed"}
-    ).json()["id"]
+    group_id = client.post("/api/v1/groups", headers=owner, json={"name": "Closed"}).json()["id"]
 
-    response = client.get(
-        f"/api/v1/groups/{group_id}/analytics/summary", headers=outsider
-    )
+    response = client.get(f"/api/v1/groups/{group_id}/analytics/summary", headers=outsider)
     assert response.status_code == 404

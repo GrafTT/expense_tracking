@@ -23,6 +23,23 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: expense_tracker_frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      - VITE_API_URL=${API_URL:-http://api:8000/api/v1}
+    restart: unless-stopped
+
   worker:
     build: .
     container_name: expense_tracker_worker

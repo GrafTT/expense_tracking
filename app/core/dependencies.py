@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import InvalidTokenError
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_token
 from app.db.session import get_db
@@ -11,13 +11,13 @@ from app.models import User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-DbSession = Annotated[Session, Depends(get_db)]
+AsyncDbSession = Annotated[AsyncSession, Depends(get_db)]
 Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)]
 
 
-def get_current_user(
+async def get_current_user(
     credentials: Credentials,
-    db: DbSession,
+    db: AsyncDbSession,
 ) -> User:
     """Return the authenticated user from a Bearer access token."""
     if credentials is None:
@@ -36,7 +36,7 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    user = db.get(User, int(payload["sub"]))
+    user = await db.get(User, int(payload["sub"]))
 
     if user is None or not user.is_active:
         raise HTTPException(

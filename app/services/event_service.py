@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from redis.exceptions import RedisError
@@ -21,7 +21,7 @@ def publish_event(user_id: int, event: str, data: dict[str, Any]) -> None:
     message = {
         "event": event,
         "data": data,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
     }
     try:
         redis_client.get_redis().publish(f"user:{user_id}:events", _dumps(message))
@@ -31,7 +31,7 @@ def publish_event(user_id: int, event: str, data: dict[str, Any]) -> None:
 
 def push_notification(user_id: int, payload: dict[str, Any]) -> None:
     """Store a notification and publish it to the reminders channel."""
-    payload = {**payload, "created_at": datetime.now(timezone.utc).isoformat()}
+    payload = {**payload, "created_at": datetime.now(UTC).isoformat()}
     key = f"notifications:{user_id}"
     client = redis_client.get_redis()
     client.lpush(key, _dumps(payload))

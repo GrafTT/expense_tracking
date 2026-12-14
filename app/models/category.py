@@ -7,7 +7,6 @@ from app.db.base import Base, TimestampMixin
 
 
 class TransactionType(str, enum.Enum):
-
     INCOME = "income"
     EXPENSE = "expense"
 
@@ -16,9 +15,7 @@ class Category(Base, TimestampMixin):
     """User-defined category for income or expense transactions."""
 
     __tablename__ = "categories"
-    __table_args__ = (
-        UniqueConstraint("user_id", "name", "type", name="uq_user_category"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "name", "type", name="uq_user_category"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
