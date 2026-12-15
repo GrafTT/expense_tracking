@@ -22,9 +22,10 @@ export default function Login() {
     setLoading(true)
 
     try {
-      const tokens = await login(formData)
-      saveTokens(tokens)
-      navigate('/profile')
+      const { access_token, refresh_token, user } = await login(formData)
+      saveTokens({ access_token, refresh_token, access_expires_at: '', refresh_expires_at: '' })
+      localStorage.setItem('user', JSON.stringify(user))
+      navigate('/transactions')
     } catch (err) {
       setError('Invalid username or password')
     } finally {

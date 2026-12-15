@@ -30,9 +30,10 @@ export default function TransactionList({
     })
   }
 
-  const formatAmount = (amount: number, type: TransactionType) => {
+  const formatAmount = (amount: number | string, type: TransactionType) => {
+    const numAmount = typeof amount === 'string' ? parseFloat(amount) : amount
     const symbol = type === 'income' ? '+' : '-'
-    return `${symbol}${amount.toFixed(2)}`
+    return `${symbol}${numAmount.toFixed(2)}`
   }
 
   return (

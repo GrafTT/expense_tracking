@@ -28,14 +28,15 @@ export default function Register() {
     try {
       await register(formData)
       // Auto-login after registration
-      const tokens = await fetch(`${API_URL}/auth/login`, {
+      const { access_token, refresh_token, user } = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: formData.username, password: formData.password }),
       }).then(r => r.json())
       
-      saveTokens(tokens)
-      navigate('/profile')
+      saveTokens({ access_token, refresh_token, access_expires_at: '', refresh_expires_at: '' })
+      localStorage.setItem('user', JSON.stringify(user))
+      navigate('/transactions')
     } catch (err: any) {
       const message = err?.message || 'Registration failed. Please try again.'
       setError(message)

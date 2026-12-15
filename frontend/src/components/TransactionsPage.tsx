@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getAccessToken, clearTokens, getCurrentUser } from '../services/api.ts'
-import type { UserRead, Transaction } from '../types'
+import { getAccessToken, clearTokens, getCurrentUser, getTransactions, deleteTransaction, getCategories } from '../services/api'
+import type { UserRead, Transaction, Category } from '../types'
 import TransactionList from '../components/TransactionList'
+import Header from '../components/Header'
 
 export default function TransactionsPage() {
   const [user, setUser] = useState<UserRead | null>(null)
   const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -22,31 +25,16 @@ export default function TransactionsPage() {
         const userData = await getCurrentUser()
         setUser(userData)
         
-        // Mock transactions
-        const mockTransactions: Transaction[] = [
-          {
-            id: 1,
-            title: 'Grocery Shopping',
-            description: 'Weekly groceries',
-            type: 'expense',
-            amount: 125.50,
-            transaction_date: '2024-01-15',
-            category_id: 1,
-            group_id: 1,
-          },
-          {
-            id: 2,
-            title: 'Freelance Payment',
-            description: 'Project payment',
-            type: 'income',
-            amount: 2500.00,
-            transaction_date: '2024-01-14',
-            category_id: 3,
-            group_id: null,
-          },
-        ]
-        setTransactions(mockTransactions)
-      } catch {
+        // Fetch real transactions and categories
+        const [transactionsData, categoriesData] = await Promise.all([
+          getTransactions(),
+          getCategories(),
+        ])
+        setTransactions(transactionsData.items)
+        setCategories(categoriesData)
+      } catch (err) {
+        console.error('Failed to fetch data:', err)
+        setError('Failed to load transactions')
         clearTokens()
         navigate('/login')
       } finally {
@@ -57,9 +45,17 @@ export default function TransactionsPage() {
     fetchData()
   }, [navigate])
 
-  const handleDelete = (id: number) => {
-    if (window.confirm('Are you sure you want to delete this transaction?')) {
+  const handleDelete = async (id: number) => {
+    if (!window.confirm('Are you sure you want to delete this transaction?')) {
+      return
+    }
+
+    try {
+      await deleteTransaction(id)
       setTransactions((prev) => prev.filter((t) => t.id !== id))
+    } catch (err) {
+      console.error('Failed to delete transaction:', err)
+      setError('Failed to delete transaction')
     }
   }
 
@@ -68,6 +64,10 @@ export default function TransactionsPage() {
   }
 
   const handleAddTransaction = () => {
+    if (categories.length === 0) {
+      alert('Please add at least one category first')
+      return
+    }
     navigate('/transactions/add')
   }
 
@@ -88,25 +88,7 @@ export default function TransactionsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8 flex justify-between items-center">
-          <h1 className="text-2xl font-bold text-gray-900">Transactions</h1>
-          <div className="space-x-4">
-            <button
-              onClick={handleAddTransaction}
-              className="text-sm bg-indigo-600 text-white px-3 py-1.5 rounded-md hover:bg-indigo-700"
-            >
-              + Add Transaction
-            </button>
-            <button
-              onClick={handleLogout}
-              className="text-sm text-red-600 hover:text-red-800 font-medium"
-            >
-              Logout
-            </button>
-          </div>
-        </div>
-      </header>
+      <Header user={user} />
       
       <main className="max-w-4xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
         {/* Summary Cards */}
@@ -134,11 +116,15 @@ export default function TransactionsPage() {
         </div>
 
         {/* Transaction List */}
-        <TransactionList
-          transactions={transactions}
-          onDelete={handleDelete}
-          onEdit={handleEdit}
-        />
+          {error && <div className="bg-red-50 border border-red-200 rounded-md p-3 mb-4">
+            <p className="text-sm text-red-600">{error}</p>
+          </div>}
+          
+          <TransactionList
+            transactions={transactions}
+            onDelete={handleDelete}
+            onEdit={handleEdit}
+          />
       </main>
     </div>
   )
@@ -146,12 +132,16 @@ export default function TransactionsPage() {
 
 function calculateBalance(transactions: Transaction[]): number {
   return transactions.reduce((acc, t) => {
-    return t.type === 'income' ? acc + t.amount : acc - t.amount
+    const amount = typeof t.amount === 'string' ? parseFloat(t.amount) : t.amount
+    return t.type === 'income' ? acc + amount : acc - amount
   }, 0)
 }
 
 function calculateTotal(transactions: Transaction[], type: 'income' | 'expense'): number {
   return transactions
     .filter((t) => t.type === type)
-    .reduce((acc, t) => acc + t.amount, 0)
+    .reduce((acc, t) => {
+      const amount = typeof t.amount === 'string' ? parseFloat(t.amount) : t.amount
+      return acc + amount
+    }, 0)
 }

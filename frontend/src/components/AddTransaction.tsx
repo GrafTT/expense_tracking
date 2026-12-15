@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { TransactionType, Category, Group, TransactionForm } from '../types'
+import { TransactionType, Category, Group, TransactionForm, UserRead } from '../types'
+import { getCategories, createCategory, getGroups, createGroup, createTransaction, getUser } from '../services/api'
 import CategoryList from '../components/CategoryList'
 import GroupList from '../components/GroupList'
 import CategoryForm from '../components/CategoryForm'
 import GroupForm from '../components/GroupForm'
+import Header from '../components/Header'
 
 export default function AddTransaction() {
   const navigate = useNavigate()
@@ -23,16 +25,42 @@ export default function AddTransaction() {
 
   const [showCategoryForm, setShowCategoryForm] = useState(false)
   const [showGroupForm, setShowGroupForm] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isCategorySubmitting, setIsCategorySubmitting] = useState(false)
+  const [isGroupSubmitting, setIsGroupSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [user, setUser] = useState<UserRead | null>(null)
 
-  // Mock data for demo
-  const mockCategories: Category[] = [
-    { id: 1, name: 'Food', type: 'expense' },
-    { id: 2, name: 'Transport', type: 'expense' },
-    { id: 3, name: 'Salary', type: 'income' },
-  ]
-  const mockGroups: Group[] = [
-    { id: 1, name: 'Family', owner_id: 1 },
-  ]
+  // Fetch user on mount
+  useEffect(() => {
+    const fetchedUser = getUser()
+    if (fetchedUser) {
+      setUser(fetchedUser)
+    }
+  }, [])
+
+  // Fetch categories and groups on mount
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const [cats, groupsData] = await Promise.all([getCategories(), getGroups()])
+        setCategories(cats.map(c => ({
+          id: c.id,
+          name: c.name,
+          type: c.type as TransactionType
+        })))
+        setGroups(groupsData.map(g => ({
+          id: g.id,
+          name: g.name,
+          owner_id: g.owner_id
+        })))
+      } catch (err) {
+        console.error('Failed to fetch categories/groups:', err)
+        setError('Failed to load data')
+      }
+    }
+    fetchData()
+  }, [])
 
   const handleCategorySelect = (category: Category) => {
     setForm({ ...form, category_id: category.id })
@@ -43,61 +71,96 @@ export default function AddTransaction() {
   }
 
   const handleAddCategory = async (name: string, type: TransactionType) => {
+    if (!name.trim()) {
+      setError('Category name is required')
+      return
+    }
+    setIsCategorySubmitting(true)
     try {
-      const newCategory: Category = {
-        id: categories.length + 1,
-        name,
-        type,
-      }
-      setCategories([...categories, newCategory])
+      const newCategory = await createCategory({ name, type })
+      setCategories((prev) => [...prev, { id: newCategory.id, name: newCategory.name, type: newCategory.type as TransactionType }])
       setForm({ ...form, category_id: newCategory.id })
       setShowCategoryForm(false)
+      setError('')
     } catch (err) {
       console.error('Failed to add category:', err)
+      setError('Failed to create category')
+    } finally {
+      setIsCategorySubmitting(false)
     }
   }
 
+  const handleCancelCategory = () => {
+    setShowCategoryForm(false)
+    // Refetch categories in case another category was added elsewhere
+    getCategories().then(cats => 
+      setCategories(cats.map(c => ({ id: c.id, name: c.name, type: c.type as TransactionType })))
+    )
+  }
+
   const handleAddGroup = async (name: string) => {
+    if (!name.trim()) {
+      setError('Group name is required')
+      return
+    }
+    setIsGroupSubmitting(true)
     try {
-      const newGroup: Group = {
-        id: groups.length + 1,
-        name,
-        owner_id: 'current',
-      }
-      setGroups([...groups, newGroup])
+      const newGroup = await createGroup({ name })
+      setGroups((prev) => [...prev, { id: newGroup.id, name: newGroup.name, owner_id: newGroup.owner_id }])
       setForm({ ...form, group_id: newGroup.id })
       setShowGroupForm(false)
+      setError('')
     } catch (err) {
       console.error('Failed to add group:', err)
+      setError('Failed to create group')
+    } finally {
+      setIsGroupSubmitting(false)
     }
+  }
+
+  const handleCancelGroup = () => {
+    setShowGroupForm(false)
+    // Refetch groups in case another group was added elsewhere
+    getGroups().then(gr => 
+      setGroups(gr.map(g => ({ id: g.id, name: g.name, owner_id: g.owner_id })))
+    )
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    // Basic validation
-    if (!form.title.trim()) {
-      alert('Title is required')
-      return
-    }
-    if (!form.amount || parseFloat(form.amount) <= 0) {
-      alert('Please enter a valid amount')
-      return
-    }
-    if (!form.category_id) {
-      alert('Please select a category')
-      return
-    }
+  // Basic validation
+  if (!form.title.trim()) {
+    alert('Title is required')
+    return
+  }
+  if (!form.amount || parseFloat(form.amount) <= 0) {
+    alert('Please enter a valid amount')
+    return
+  }
+  if (!form.category_id) {
+    alert('Please select a category')
+    return
+  }
 
-    try {
-      // Here you would call the API
-      console.log('Transaction data:', form)
-      // await addTransaction(form)
-      navigate('/profile')
-    } catch (err) {
-      console.error('Failed to add transaction:', err)
-      alert('Failed to add transaction')
-    }
+  try {
+    setIsSubmitting(true)
+    await createTransaction({
+      title: form.title.trim(),
+      description: form.description.trim(),
+      type: form.type,
+      amount: parseFloat(form.amount),
+      transaction_date: form.transaction_date,
+      category_id: Number(form.category_id),
+      group_id: form.group_id ? Number(form.group_id) : null,
+    })
+    navigate('/transactions')
+  } catch (err) {
+    console.error('Failed to add transaction:', err)
+    setError('Failed to add transaction')
+  } finally {
+    setIsSubmitting(false)
+  }
   }
 
   const handleChange = (field: keyof TransactionForm, value: string | number) => {
@@ -105,22 +168,22 @@ export default function AddTransaction() {
   }
 
   if (showCategoryForm) {
-    return <CategoryForm onSubmit={handleAddCategory} onCancel={() => setShowCategoryForm(false)} />
+    return <CategoryForm onSubmit={handleAddCategory} onCancel={handleCancelCategory} />
   }
 
   if (showGroupForm) {
-    return <GroupForm onSubmit={handleAddGroup} onCancel={() => setShowGroupForm(false)} />
+    return <GroupForm onSubmit={handleAddGroup} onCancel={handleCancelGroup} />
+  }
+
+  if (!user) {
+    return <div>Loading...</div>
   }
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8">
-          <h1 className="text-2xl font-bold text-gray-900">Add Transaction</h1>
-        </div>
-      </header>
+      <Header user={user} />
       
-      <main className="max-w-4xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Transaction Type Tabs */}
           <div className="bg-white shadow rounded-lg p-6">
@@ -205,6 +268,10 @@ export default function AddTransaction() {
             />
           </div>
 
+          {error && <div className="bg-red-50 border border-red-200 rounded-md p-3">
+            <p className="text-sm text-red-600">{error}</p>
+          </div>}
+
           {/* Date */}
           <div className="bg-white shadow rounded-lg p-6">
             <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -222,34 +289,41 @@ export default function AddTransaction() {
           {/* Category */}
           <div className="bg-white shadow rounded-lg p-6">
             <CategoryList
-              categories={categories.length > 0 ? categories : mockCategories}
+              categories={categories.length > 0 ? categories : []}
               onSelect={handleCategorySelect}
               onAddNew={() => setShowCategoryForm(true)}
               selectedId={form.category_id as number | undefined}
             />
+            {categories.length === 0 && (
+              <p className="text-sm text-gray-500 mt-2">No categories yet. Add one to continue.</p>
+            )}
           </div>
 
           {/* Group */}
           <div className="bg-white shadow rounded-lg p-6">
             <GroupList
-              groups={groups.length > 0 ? groups : mockGroups}
+              groups={groups.length > 0 ? groups : []}
               onSelect={handleGroupSelect}
               onAddNew={() => setShowGroupForm(true)}
               selectedId={form.group_id as number | undefined}
             />
+            {groups.length === 0 && (
+              <p className="text-sm text-gray-500 mt-2">No groups yet. Add one to continue.</p>
+            )}
           </div>
 
           {/* Actions */}
           <div className="flex space-x-4">
             <button
               type="submit"
-              className="flex-1 bg-indigo-600 text-white py-3 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+              disabled={isSubmitting}
+              className="flex-1 bg-indigo-600 text-white py-3 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-400"
             >
-              Save Transaction
+              {isSubmitting ? 'Saving...' : 'Save Transaction'}
             </button>
             <button
               type="button"
-              onClick={() => navigate('/profile')}
+              onClick={() => navigate('/transactions')}
               className="flex-1 bg-gray-600 text-white py-3 px-4 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
             >
               Cancel

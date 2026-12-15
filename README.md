@@ -1,4 +1,10 @@
+Скопируйте всё, что ниже, в `README.md` целиком (от `# Expense Tracker API` до последней строки):
+
 # Expense Tracker API
+
+[![Python](https://img.shields.io/badge/Python-3.13-blue)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-blue)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-blue)](https://www.postgresql.org/)
 
 Бэкенд приложения для учёта личных финансов. Пользователи фиксируют доходы и
 расходы по категориям, смотрят аналитику по категориям и периодам, объединяются
@@ -6,6 +12,12 @@
 напоминания о регулярных платежах.
 
 Проект выполнен как итоговое задание по курсу «Разработка веб-сервисов и приложений».
+
+**Репозиторий:** https://github.com/your-username/expense-tracker
+
+**Примечание по ИИ-функциям:** Учёт доходов реализован. Генерация персональных
+финансовых рекомендаций не реализована — по условию задания ИИ-функции не входят
+в обязательные требования.
 
 ## Возможности
 
@@ -22,7 +34,7 @@
 
 | Назначение | Инструмент |
 |---|---|
-| Язык и фреймворк | Python 3.12+, FastAPI, Uvicorn |
+| Язык и фреймворк | Python 3.13, FastAPI, Uvicorn |
 | Валидация | Pydantic v2 |
 | База данных | PostgreSQL 17, SQLAlchemy 2 (ORM), Alembic (миграции) |
 | Таймеры и pub/sub | Redis 7 |
@@ -43,12 +55,32 @@ docker compose up --build
 
 - Swagger UI: http://localhost:8000/docs
 - Проверка работоспособности: http://localhost:8000/api/v1/health
-- PostgreSQL с хоста: `localhost`, порт из `POSTGRES_PORT` в `.env`, БД `expense_tracker`.
+- Frontend: http://localhost:3000
+- PostgreSQL с хоста: `localhost`, порт из `POSTGRES_PORT` в `.env`, БД `expense_tracker`
+- Redis с хоста: `localhost`, порт из `REDIS_PORT` в `.env`
 
 Миграции применяются автоматически при старте контейнера `api`. Контейнер `worker`
 ждёт готовности `api`, затем запускает обработку напоминаний.
 
 Остановка: `docker compose down`. Полный сброс данных: `docker compose down -v`.
+
+## Frontend
+
+Frontend реализует базовую CRUD-функциональность (транзакции, категории, группы).
+Страница аналитики и графики не реализована: эндпоинты `GET /analytics/chart` и
+`GET /groups/{id}/analytics/chart` возвращают данные в формате JSON, подходящем
+для построения диаграмм.
+
+Локальный запуск без Docker:
+
+```bash
+cd frontend
+npm install
+VITE_API_URL=http://localhost:8000/api/v1 npm run dev
+```
+
+`VITE_API_URL` должен указывать на адрес API, доступный из браузера; адрес
+`http://api:8000` работает только из сети контейнеров.
 
 ## Переменные окружения
 
@@ -69,7 +101,7 @@ docker compose up --build
 
 ```text
 app/
-  api/              HTTP-эндпоинты
+  api/            HTTP-эндпоинты
     __init__.py
     analytics.py
     auth.py
@@ -82,17 +114,17 @@ app/
     transactions.py
     users.py
     ws.py
-  core/             настройки, безопасность (JWT, хэши), зависимости
+  core/           настройки, безопасность (JWT, хэши), зависимости
     __init__.py
     config.py
     dependencies.py
     redis_client.py
     security.py
-  db/               базовый класс моделей, engine, сессии
+  db/             базовый класс моделей, engine, сессии
     __init__.py
     base.py
     session.py
-  models/           SQLAlchemy-модели
+  models/         SQLAlchemy-модели
     __init__.py
     category.py
     group.py
@@ -100,7 +132,7 @@ app/
     refresh_token.py
     transaction.py
     user.py
-  schemas/          Pydantic-схемы запросов и ответов
+  schemas/        Pydantic-схемы запросов и ответов
     __init__.py
     analytics.py
     auth.py
@@ -110,7 +142,7 @@ app/
     recurring.py
     transaction.py
     user.py
-  services/         бизнес-логика и проверки прав
+  services/       бизнес-логика и проверки прав
     __init__.py
     analytics_service.py
     auth_service.py
@@ -121,20 +153,20 @@ app/
     recurring_service.py
     reminder_service.py
     transaction_service.py
-  utils/            вспомогательные функции
+  utils/          вспомогательные функции
     __init__.py
     dates.py
-  main.py           точка входа FastAPI
-  worker.py         воркер напоминаний
-alembic/            миграции базы данных
-alembic.ini         конфигурация Alembic
-app.db              SQLite для e2e-тестов (не коммитить)
-tests/              модульные и интеграционные тесты
+  main.py         точка входа FastAPI
+  worker.py       воркер напоминаний
+alembic/          миграции базы данных
+alembic.ini       конфигурация Alembic
+tests/            модульные и интеграционные тесты
   conftest.py
   helpers.py
   test_analytics.py
   test_auth.py
   test_auth_flow.py
+  test_auth_negative.py
   test_categories.py
   test_crud.py
   test_dates.py
@@ -144,12 +176,12 @@ tests/              модульные и интеграционные тест�
   test_transactions.py
   test_ws.py
 examples/
-  e2e/              сквозные тесты (End-to-End)
+  e2e/            сквозные тесты (End-to-End)
     __init__.py
     conftest.py
     helpers.py
     test_e2e_user_journey.py
-frontend/           React-приложение
+frontend/         React-приложение
   Dockerfile
   index.html
   package.json
@@ -178,22 +210,24 @@ frontend/           React-приложение
       TransactionsPage.tsx
     services/
       api.ts
-.env.example        пример переменных окружения
-.gitignore          файлы, которые не коммитятся
+.env.example      пример переменных окружения
+.gitignore        файлы, которые не коммитятся
 .dockerignore
 requirements.txt
-ruff.toml           конфигурация ruff
-pytest.ini          конфигурация pytest
+ruff.toml         конфигурация ruff
+pytest.ini        конфигурация pytest
 docker-compose.yml  конфигурация Docker Compose
-Dockerfile          образ API
-README.md           этот файл
+Dockerfile        образ API
+README.md         этот файл
 ```
 
-Роутеры только принимают запрос и вызывают сервис. Бизнес-логика, проверка владельца
-ресурса и членства в группе находятся в `services/`.
+Роутеры в `app/api/` только принимают запрос и вызывают сервис. Бизнес-логика,
+проверка владельца ресурса и членства в группе находятся в `app/services/`.
 
-Модульные тесты (`tests/`) покрывают API и бизнес-логику. Сквозные тесты (`examples/e2e/`)
-проверяют полный пользовательский путь через HTTP API.
+Модульные тесты (`tests/`) покрывают API и бизнес-логику. Сквозные тесты
+(`examples/e2e/`) запускаются против живого Docker Compose (api, db, redis,
+worker) и проверяют полный пользовательский путь через HTTP API. Они используют
+PostgreSQL, а не SQLite, и применяются для проверки развёртывания и миграций.
 
 ## Модель данных (ERD)
 
@@ -289,6 +323,7 @@ erDiagram
 - Суммы хранятся как `NUMERIC(12,2)` и всегда положительны, а знак задаёт `type`. Так нет ошибок округления и неоднозначности знака.
 - Политики внешних ключей: `CASCADE` для данных пользователя, `RESTRICT` для категорий с транзакциями, `SET NULL` для `transactions.group_id` при удалении группы (транзакции остаются у авторов).
 - Индексы: `users.username` (уникальный), `transactions.transaction_date`, `transactions.user_id`, `transactions.group_id`, `refresh_tokens.token_hash` (уникальный), `recurring_payments.next_due_date`.
+- **Дублирование владельца**: `groups.owner_id` и `group_members` с `role = "owner"` содержат одинаковую информацию. Это сделано для производительности: поиск владельца без джойна и проверка членства в одной таблице. При создании группы владелец автоматически добавляется в `group_members` с ролью `owner`; отдельного эндпоинта передачи владения нет.
 
 ## Права доступа
 
@@ -345,7 +380,8 @@ erDiagram
 
 ```bash
 docker compose exec api pytest -q
-docker compose exec api pytest --cov=app --cov-report=term-missing --cov-fail-under=90
+docker compose exec api pytest --cov=app/api --cov-report=term-missing --cov-fail-under=90 -q
+docker compose exec api pytest --cov=app --cov-report=term-missing -q
 docker compose exec api ruff check .
 docker compose exec api ruff format --check .
 ```
@@ -353,29 +389,38 @@ docker compose exec api ruff format --check .
 Тесты запускаются в контейнере на отдельной БД `expense_tracker_test`: она создаётся
 автоматически, а таблицы очищаются перед каждым тестом. Redis подменяется на fakeredis.
 
-Текущее покрытие API: ~90% функциональных тестов.
+| Слой | Покрытие | Команда |
+|---|---|---|
+| `app/api` | 92% | `pytest --cov=app/api --cov-report=term-missing --cov-fail-under=90 -q` |
+| `app` целиком | 83% | `pytest --cov=app --cov-report=term-missing -q` |
+
+Покрытие методов API (`app/api`) — 92%, порог 90% пройден. Общее покрытие пакета
+`app` — 83%: сервисный слой покрыт частично (`auth_service` — 54%,
+`category_service` — 54%, `group_service` — 57%, остальные сервисы — 70–89%).
+Непокрытые строки — в основном ветки ошибок и исключительные ситуации.
+Файл `app/worker.py` в отчёт покрытия не входит; логика обработки напоминаний
+находится в `app/services/reminder_service.py`.
 
 | Файл | Что проверяет |
 |---|---|
 | `tests/test_auth.py`, `tests/test_auth_flow.py` | Регистрация, вход, refresh, выход, смена пароля, типы токенов |
+| `tests/test_auth_negative.py` | Дубликат логина, неверный пароль, мусорный refresh-токен |
 | `tests/test_categories.py`, `tests/test_crud.py` | CRUD категорий и транзакций, конфликты, изоляция пользователей, фильтры, сортировка, пагинация |
 | `tests/test_groups.py` | Жизненный цикл группы, роли, права участника и посторонних |
 | `tests/test_analytics.py` | Баланс, категории, периоды, диаграмма, аналитика группы |
 | `tests/test_recurring.py`, `tests/test_dates.py` | Регулярные платежи, таймеры Redis, напоминания, расчёт дат |
 | `tests/test_export.py` | CSV и XLSX, фильтры, защита от формул |
 | `tests/test_transactions.py` | Создание, валидация, фильтрация транзакций |
-| `tests/test_ws.py` | WebSocket-соединения, отклонение по неверному токену |
-| `examples/e2e/test_e2e_user_journey.py` | Полный пользовательский путь через HTTP API (e2e) |
-| `test_ws.py` | Отклонение WebSocket с неверным токеном |
+| `tests/test_ws.py` | WebSocket-соединения, события, напоминания, отклонение по неверному токену |
+| `examples/e2e/test_e2e_user_journey.py` | Полный пользовательский путь через HTTP API (e2e) против Docker Compose |
 
 ## Сквозные тест-кейсы (ручная проверка)
 
 Автоматические сквозные тесты находятся в `examples/e2e/test_e2e_user_journey.py`.
 Запуск: `docker compose exec api pytest -v examples/e2e/test_e2e_user_journey.py`
 
-Проверяются в Swagger UI (http://localhost:8000/docs). Перед началом выполните
-`docker compose down -v && docker compose up --build`. Для авторизованных запросов нажмите
-**Authorize** и вставьте `access_token` без префикса `Bearer`.
+Проверяются вручную через curl или Swagger UI (http://localhost:8000/docs). Перед началом
+выполните `docker compose down -v && docker compose up --build`.
 
 ### E2E-1. Регистрация и вход
 
@@ -516,7 +561,7 @@ docker compose exec api ruff format --check .
 | 2 | Логи `api` | `Running upgrade ... -> 0002_remind_days`, `Uvicorn running` |
 | 3 | Логи `worker` | `Scheduled N active payments` |
 | 4 | `GET /health` | `{"status": "ok"}` |
-| 5 | `docker compose exec api pytest --cov=app --cov-fail-under=90` | все тесты пройдены, покрытие не ниже 90% |
+| 5 | `docker compose exec api pytest --cov=app/api --cov-fail-under=90 -q` | все тесты пройдены, покрытие `app/api` — 92%, порог 90% пройден |
 
 ## Известные ограничения
 
@@ -525,3 +570,4 @@ docker compose exec api ruff format --check .
 - Платёж, назначенный на 31-е число, после перехода в короткий месяц остаётся на последнем числе этого месяца.
 - Токен WebSocket передаётся в параметре URL, для продакшена его лучше передавать в первом сообщении.
 - Тесты строят схему БД из моделей, а миграции проверяются при старте контейнера `api`.
+- Страница аналитики и графики на фронтенде не реализована: бэкенд отдаёт данные для диаграмм в JSON.

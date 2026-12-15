@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import type { Category, TransactionType } from '../types'
+import { getAccessToken } from '../services/api'
+import { useNavigate } from 'react-router-dom'
 
 interface CategoryFormProps {
   onSubmit: (name: string, type: TransactionType) => void
@@ -7,11 +9,14 @@ interface CategoryFormProps {
 }
 
 export default function CategoryForm({ onSubmit, onCancel }: CategoryFormProps) {
+  const navigate = useNavigate()
   const [name, setName] = useState('')
   const [type, setType] = useState<TransactionType>('expense')
   const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
+  const [isCategorySubmitting, setIsCategorySubmitting] = useState(false)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
 
@@ -20,7 +25,37 @@ export default function CategoryForm({ onSubmit, onCancel }: CategoryFormProps) 
       return
     }
 
-    onSubmit(name.trim(), type)
+    setIsCategorySubmitting(true)
+    try {
+      const token = getAccessToken()
+      if (!token) {
+        setError('Not authorized')
+        return
+      }
+
+      const res = await fetch('http://localhost:8000/api/v1/categories', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name, type }),
+      })
+
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}))
+        setError(errorData.detail || 'Failed to create category')
+        return
+      }
+
+      const data = await res.json()
+      onSubmit(data.name, data.type)
+    } catch (err) {
+      console.error('Failed to add category:', err)
+      setError('Network error')
+    } finally {
+      setIsCategorySubmitting(false)
+    }
   }
 
   return (
@@ -72,19 +107,31 @@ export default function CategoryForm({ onSubmit, onCancel }: CategoryFormProps) 
             </div>
           </div>
 
+          {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+
           <div className="flex space-x-4 pt-4">
             <button
               type="submit"
-              className="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+              disabled={isCategorySubmitting}
+              className="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-400"
             >
-              Save
+              {isCategorySubmitting ? 'Saving...' : 'Save'}
             </button>
             <button
               type="button"
-              onClick={onCancel}
+              onClick={() => onCancel()}
               className="flex-1 bg-gray-600 text-white py-2 px-4 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
             >
               Cancel
+            </button>
+          </div>
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => navigate('/transactions/add')}
+              className="text-sm text-gray-600 hover:text-gray-900"
+            >
+              ← Back to Add Transaction
             </button>
           </div>
         </form>

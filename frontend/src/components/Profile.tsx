@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getAccessToken, clearTokens, getCurrentUser } from '../services/api.ts'
 import type { UserRead } from '../types.ts'
+import Header from '../components/Header'
 
 export default function Profile() {
   const [user, setUser] = useState<UserRead | null>(null)
@@ -35,14 +36,6 @@ export default function Profile() {
     navigate('/login')
   }
 
-  const handleAddTransaction = () => {
-    navigate('/transactions/add')
-  }
-
-  const handleViewTransactions = () => {
-    navigate('/transactions')
-  }
-
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -55,31 +48,7 @@ export default function Profile() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8 flex justify-between items-center">
-          <h1 className="text-2xl font-bold text-gray-900">Expense Tracker</h1>
-          <div className="space-x-4">
-            <button
-              onClick={handleAddTransaction}
-              className="text-sm bg-indigo-600 text-white px-3 py-1.5 rounded-md hover:bg-indigo-700"
-            >
-              + Add Transaction
-            </button>
-            <button
-              onClick={handleViewTransactions}
-              className="text-sm bg-gray-600 text-white px-3 py-1.5 rounded-md hover:bg-gray-700"
-            >
-              View Transactions
-            </button>
-            <button
-              onClick={handleLogout}
-              className="text-sm text-red-600 hover:text-red-800 font-medium"
-            >
-              Logout
-            </button>
-          </div>
-        </div>
-      </header>
+      <Header user={user} />
       <main className="max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
         <div className="bg-white shadow rounded-lg p-6">
           <h2 className="text-2xl font-bold text-gray-900 mb-6">My Profile</h2>

@@ -6,6 +6,7 @@ import Profile from './components/Profile.tsx'
 import AddTransaction from './components/AddTransaction.tsx'
 import TransactionsPage from './components/TransactionsPage.tsx'
 import EditTransaction from './components/EditTransaction.tsx'
+import AuthGuard from './components/AuthGuard.tsx'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const token = getAccessToken()
@@ -14,32 +15,18 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export default function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
-      <Route path="/profile" element={
-        <ProtectedRoute>
-          <Profile />
-        </ProtectedRoute>
-      } />
-      <Route path="/transactions" element={
-        <ProtectedRoute>
-          <TransactionsPage />
-        </ProtectedRoute>
-      } />
-      <Route path="/transactions/add" element={
-        <ProtectedRoute>
-          <AddTransaction />
-        </ProtectedRoute>
-      } />
-      <Route path="/transactions/:id/edit" element={
-        <ProtectedRoute>
-          <EditTransaction />
-        </ProtectedRoute>
-      } />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <AuthGuard>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/transactions" element={<TransactionsPage />} />
+        <Route path="/transactions/add" element={<AddTransaction />} />
+        <Route path="/transactions/:id/edit" element={<EditTransaction />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AuthGuard>
   )
 }
 

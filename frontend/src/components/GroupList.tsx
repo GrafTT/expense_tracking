@@ -57,7 +57,7 @@ export default function GroupList({
               <div className="flex justify-between items-center">
                 <span className="text-gray-900 font-medium">{group.name}</span>
                 <span className="text-xs text-gray-500">
-                  {group.owner_id === 'current' ? 'You' : 'Member'}
+                  {typeof group.owner_id === 'number' ? 'Owner' : 'Member'}
                 </span>
               </div>
             </div>

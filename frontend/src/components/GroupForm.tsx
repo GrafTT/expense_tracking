@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import type { Group } from '../types'
+import { getAccessToken } from '../services/api'
+import { useNavigate } from 'react-router-dom'
 
 interface GroupFormProps {
   onSubmit: (name: string) => void
@@ -7,10 +9,13 @@ interface GroupFormProps {
 }
 
 export default function GroupForm({ onSubmit, onCancel }: GroupFormProps) {
+  const navigate = useNavigate()
   const [name, setName] = useState('')
   const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
+  const [isGroupSubmitting, setIsGroupSubmitting] = useState(false)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
 
@@ -19,7 +24,37 @@ export default function GroupForm({ onSubmit, onCancel }: GroupFormProps) {
       return
     }
 
-    onSubmit(name.trim())
+    setIsGroupSubmitting(true)
+    try {
+      const token = getAccessToken()
+      if (!token) {
+        setError('Not authorized')
+        return
+      }
+
+      const res = await fetch('http://localhost:8000/api/v1/groups', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name }),
+      })
+
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}))
+        setError(errorData.detail || 'Failed to create group')
+        return
+      }
+
+      const data = await res.json()
+      onSubmit(data.name)
+    } catch (err) {
+      console.error('Failed to create group:', err)
+      setError('Network error')
+    } finally {
+      setIsGroupSubmitting(false)
+    }
   }
 
   return (
@@ -43,19 +78,31 @@ export default function GroupForm({ onSubmit, onCancel }: GroupFormProps) {
             {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
           </div>
 
+          {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+
           <div className="flex space-x-4 pt-4">
             <button
               type="submit"
-              className="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+              disabled={isGroupSubmitting}
+              className="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-400"
             >
-              Create
+              {isGroupSubmitting ? 'Creating...' : 'Create'}
             </button>
             <button
               type="button"
-              onClick={onCancel}
+              onClick={() => onCancel()}
               className="flex-1 bg-gray-600 text-white py-2 px-4 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
             >
               Cancel
+            </button>
+          </div>
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => navigate('/transactions/add')}
+              className="text-sm text-gray-600 hover:text-gray-900"
+            >
+              ← Back to Add Transaction
             </button>
           </div>
         </form>

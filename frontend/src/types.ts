@@ -41,7 +41,7 @@ export interface Category {
 export interface Group {
   id: number
   name: string
-  owner_id: number | 'current'
+  owner_id: number
   created_at?: string
 }
 
@@ -50,7 +50,7 @@ export interface Transaction {
   title: string
   description?: string
   type: TransactionType
-  amount: number
+  amount: number | string
   transaction_date: string
   category_id: number
   group_id?: number | null

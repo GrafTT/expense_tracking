@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { TransactionType, Category, Group, TransactionForm } from '../types'
+import { getTransaction, updateTransaction, deleteTransaction, getCategories, createCategory, getGroups, createGroup } from '../services/api'
 import CategoryList from '../components/CategoryList'
 import GroupList from '../components/GroupList'
+import CategoryForm from '../components/CategoryForm'
+import GroupForm from '../components/GroupForm'
 
 interface Transaction {
   id: number
@@ -34,43 +37,45 @@ export default function EditTransaction() {
   const [groups, setGroups] = useState<Group[]>([])
 
   const [isLoading, setIsLoading] = useState(true)
-
-  // Mock data for demo
-  const mockCategories: Category[] = [
-    { id: 1, name: 'Food', type: 'expense' },
-    { id: 2, name: 'Transport', type: 'expense' },
-    { id: 3, name: 'Salary', type: 'income' },
-  ]
-  const mockGroups: Group[] = [
-    { id: 1, name: 'Family', owner_id: 1 },
-  ]
-
-  const mockTransaction: Transaction = {
-    id: 1,
-    title: 'Grocery Shopping',
-    description: 'Weekly groceries',
-    type: 'expense',
-    amount: 125.50,
-    transaction_date: '2024-01-15',
-    category_id: 1,
-    group_id: 1,
-  }
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    if (transactionId) {
-      // Simulate fetching transaction
-      setForm({
-        title: mockTransaction.title,
-        description: mockTransaction.description || '',
-        type: mockTransaction.type,
-        amount: mockTransaction.amount.toString(),
-        transaction_date: mockTransaction.transaction_date,
-        category_id: mockTransaction.category_id,
-        group_id: mockTransaction.group_id || '',
-      })
-      setIsLoading(false)
+    const fetchData = async () => {
+      if (!transactionId) {
+        navigate('/transactions')
+        return
+      }
+
+      try {
+        const [transaction, cats, groupsData] = await Promise.all([
+          getTransaction(transactionId),
+          getCategories(),
+          getGroups(),
+        ])
+
+        setForm({
+          title: transaction.title,
+          description: transaction.description || '',
+          type: transaction.type,
+          amount: transaction.amount.toString(),
+          transaction_date: transaction.transaction_date,
+          category_id: transaction.category_id,
+          group_id: transaction.group_id ?? '',
+        })
+        setCategories(cats.map(c => ({ id: c.id, name: c.name, type: c.type })))
+        setGroups(groupsData.map(g => ({ id: g.id, name: g.name, owner_id: g.owner_id })))
+      } catch (err) {
+        console.error('Failed to fetch transaction:', err)
+        setError('Failed to load transaction')
+        navigate('/transactions')
+      } finally {
+        setIsLoading(false)
+      }
     }
-  }, [transactionId])
+
+    fetchData()
+  }, [transactionId, navigate])
 
   const handleCategorySelect = (category: Category) => {
     setForm({ ...form, category_id: category.id })
@@ -78,6 +83,28 @@ export default function EditTransaction() {
 
   const handleGroupSelect = (group: Group) => {
     setForm({ ...form, group_id: group.id })
+  }
+
+  const handleAddCategory = async (name: string, type: TransactionType) => {
+    try {
+      const newCategory = await createCategory({ name, type })
+      setCategories((prev) => [...prev, { id: newCategory.id, name: newCategory.name, type: newCategory.type }])
+      setForm({ ...form, category_id: newCategory.id })
+    } catch (err) {
+      console.error('Failed to add category:', err)
+      setError('Failed to create category')
+    }
+  }
+
+  const handleAddGroup = async (name: string) => {
+    try {
+      const newGroup = await createGroup({ name })
+      setGroups((prev) => [...prev, { id: newGroup.id, name: newGroup.name, owner_id: newGroup.owner_id }])
+      setForm({ ...form, group_id: newGroup.id })
+    } catch (err) {
+      console.error('Failed to add group:', err)
+      setError('Failed to create group')
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -98,14 +125,27 @@ export default function EditTransaction() {
     }
 
     try {
-      // Here you would call the API
-      console.log('Update transaction:', { id: transactionId, ...form })
-      // await updateTransaction(transactionId!, form)
-      navigate('/profile')
+      setIsSubmitting(true)
+      await updateTransaction(transactionId!, {
+        title: form.title.trim(),
+        description: form.description.trim(),
+        type: form.type,
+        amount: parseFloat(form.amount),
+        transaction_date: form.transaction_date,
+        category_id: Number(form.category_id),
+        group_id: form.group_id ? Number(form.group_id) : null,
+      })
+      navigate('/transactions')
     } catch (err) {
       console.error('Failed to update transaction:', err)
-      alert('Failed to update transaction')
+      setError('Failed to update transaction')
+    } finally {
+      setIsSubmitting(false)
     }
+  }
+
+  const handleCancel = () => {
+    navigate('/transactions')
   }
 
   const handleChange = (field: keyof TransactionForm, value: string | number) => {
@@ -213,6 +253,10 @@ export default function EditTransaction() {
             />
           </div>
 
+          {error && <div className="bg-red-50 border border-red-200 rounded-md p-3">
+            <p className="text-sm text-red-600">{error}</p>
+          </div>}
+
           {/* Date */}
           <div className="bg-white shadow rounded-lg p-6">
             <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -230,37 +274,53 @@ export default function EditTransaction() {
           {/* Category */}
           <div className="bg-white shadow rounded-lg p-6">
             <CategoryList
-              categories={categories.length > 0 ? categories : mockCategories}
+              categories={categories.length > 0 ? categories : []}
               onSelect={handleCategorySelect}
-              onAddNew={() => {}} // Add category modal would go here
+              onAddNew={() => {}}
               selectedId={form.category_id as number | undefined}
             />
+            {categories.length === 0 && (
+              <p className="text-sm text-gray-500 mt-2">No categories available</p>
+            )}
           </div>
 
           {/* Group */}
           <div className="bg-white shadow rounded-lg p-6">
             <GroupList
-              groups={groups.length > 0 ? groups : mockGroups}
+              groups={groups.length > 0 ? groups : []}
               onSelect={handleGroupSelect}
-              onAddNew={() => {}} // Add group modal would go here
+              onAddNew={() => {}}
               selectedId={form.group_id as number | undefined}
             />
+            {groups.length === 0 && (
+              <p className="text-sm text-gray-500 mt-2">No groups available</p>
+            )}
           </div>
 
           {/* Actions */}
           <div className="flex space-x-4">
             <button
               type="submit"
-              className="flex-1 bg-indigo-600 text-white py-3 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+              disabled={isSubmitting}
+              className="flex-1 bg-indigo-600 text-white py-3 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-400"
             >
-              Save Changes
+              {isSubmitting ? 'Saving...' : 'Save Changes'}
             </button>
             <button
               type="button"
-              onClick={() => navigate('/profile')}
+              onClick={handleCancel}
               className="flex-1 bg-gray-600 text-white py-3 px-4 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
             >
               Cancel
+            </button>
+          </div>
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => navigate('/transactions')}
+              className="text-sm text-gray-600 hover:text-gray-900"
+            >
+              ← Back to Transactions
             </button>
           </div>
         </form>
