@@ -1,59 +1,38 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Group } from '../types'
-import { getAccessToken } from '../services/api'
-import { useNavigate } from 'react-router-dom'
+import { createGroup } from '../services/api'
 
 interface GroupFormProps {
-  onSubmit: (name: string) => void
+  onSubmit: (group: Group) => void
   onCancel: () => void
 }
 
 export default function GroupForm({ onSubmit, onCancel }: GroupFormProps) {
-  const navigate = useNavigate()
   const [name, setName] = useState('')
   const [error, setError] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const [isGroupSubmitting, setIsGroupSubmitting] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submittingRef = useRef(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setError('')
+    if (submittingRef.current) return
 
+    setError('')
     if (!name.trim()) {
       setError('Group name is required')
       return
     }
 
-    setIsGroupSubmitting(true)
+    submittingRef.current = true
+    setIsSubmitting(true)
     try {
-      const token = getAccessToken()
-      if (!token) {
-        setError('Not authorized')
-        return
-      }
-
-      const res = await fetch('http://localhost:8000/api/v1/groups', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ name }),
-      })
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}))
-        setError(errorData.detail || 'Failed to create group')
-        return
-      }
-
-      const data = await res.json()
-      onSubmit(data.name)
+      const created = await createGroup({ name: name.trim() })
+      onSubmit({ id: created.id, name: created.name, owner_id: created.owner_id })
     } catch (err) {
-      console.error('Failed to create group:', err)
-      setError('Network error')
+      setError(err instanceof Error ? err.message : 'Failed to create group')
     } finally {
-      setIsGroupSubmitting(false)
+      submittingRef.current = false
+      setIsSubmitting(false)
     }
   }
 
@@ -75,7 +54,6 @@ export default function GroupForm({ onSubmit, onCancel }: GroupFormProps) {
               className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-3 py-2 border"
               placeholder="e.g., Family, Roommates, Project"
             />
-            {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
           </div>
 
           {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
@@ -83,14 +61,14 @@ export default function GroupForm({ onSubmit, onCancel }: GroupFormProps) {
           <div className="flex space-x-4 pt-4">
             <button
               type="submit"
-              disabled={isGroupSubmitting}
+              disabled={isSubmitting}
               className="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-400"
             >
-              {isGroupSubmitting ? 'Creating...' : 'Create'}
+              {isSubmitting ? 'Creating...' : 'Create'}
             </button>
             <button
               type="button"
-              onClick={() => onCancel()}
+              onClick={onCancel}
               className="flex-1 bg-gray-600 text-white py-2 px-4 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
             >
               Cancel
@@ -99,10 +77,10 @@ export default function GroupForm({ onSubmit, onCancel }: GroupFormProps) {
           <div className="mt-4">
             <button
               type="button"
-              onClick={() => navigate('/transactions/add')}
+              onClick={onCancel}
               className="text-sm text-gray-600 hover:text-gray-900"
             >
-              ← Back to Add Transaction
+              ← Back
             </button>
           </div>
         </form>

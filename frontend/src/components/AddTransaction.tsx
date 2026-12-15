@@ -1,12 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { TransactionType, Category, Group, TransactionForm, UserRead } from '../types'
-import { getCategories, createCategory, getGroups, createGroup, createTransaction, getUser } from '../services/api'
+import { TransactionType, Category, Group, TransactionForm } from '../types'
+import { getCategories, getGroups, createTransaction } from '../services/api'
 import CategoryList from '../components/CategoryList'
 import GroupList from '../components/GroupList'
 import CategoryForm from '../components/CategoryForm'
 import GroupForm from '../components/GroupForm'
-import Header from '../components/Header'
 
 export default function AddTransaction() {
   const navigate = useNavigate()
@@ -26,33 +25,23 @@ export default function AddTransaction() {
   const [showCategoryForm, setShowCategoryForm] = useState(false)
   const [showGroupForm, setShowGroupForm] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isCategorySubmitting, setIsCategorySubmitting] = useState(false)
-  const [isGroupSubmitting, setIsGroupSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [user, setUser] = useState<UserRead | null>(null)
-
-  // Fetch user on mount
-  useEffect(() => {
-    const fetchedUser = getUser()
-    if (fetchedUser) {
-      setUser(fetchedUser)
-    }
-  }, [])
+  const submittingRef = useRef(false)
 
   // Fetch categories and groups on mount
   useEffect(() => {
     const fetchData = async () => {
       try {
         const [cats, groupsData] = await Promise.all([getCategories(), getGroups()])
-        setCategories(cats.map(c => ({
+        setCategories(cats.map((c) => ({
           id: c.id,
           name: c.name,
-          type: c.type as TransactionType
+          type: c.type as TransactionType,
         })))
-        setGroups(groupsData.map(g => ({
+        setGroups(groupsData.map((g) => ({
           id: g.id,
           name: g.name,
-          owner_id: g.owner_id
+          owner_id: g.owner_id,
         })))
       } catch (err) {
         console.error('Failed to fetch categories/groups:', err)
@@ -63,127 +52,98 @@ export default function AddTransaction() {
   }, [])
 
   const handleCategorySelect = (category: Category) => {
-    setForm({ ...form, category_id: category.id })
+    setForm((prev) => ({ ...prev, category_id: category.id, type: category.type }))
   }
 
   const handleGroupSelect = (group: Group) => {
-    setForm({ ...form, group_id: group.id })
+    setForm((prev) => ({ ...prev, group_id: group.id }))
   }
 
-  const handleAddCategory = async (name: string, type: TransactionType) => {
-    if (!name.trim()) {
-      setError('Category name is required')
-      return
-    }
-    setIsCategorySubmitting(true)
-    try {
-      const newCategory = await createCategory({ name, type })
-      setCategories((prev) => [...prev, { id: newCategory.id, name: newCategory.name, type: newCategory.type as TransactionType }])
-      setForm({ ...form, category_id: newCategory.id })
-      setShowCategoryForm(false)
-      setError('')
-    } catch (err) {
-      console.error('Failed to add category:', err)
-      setError('Failed to create category')
-    } finally {
-      setIsCategorySubmitting(false)
-    }
-  }
-
-  const handleCancelCategory = () => {
+  // CategoryForm already created the category; only update local state.
+  const handleAddCategory = (category: Category) => {
+    setCategories((prev) => [...prev, category])
+    setForm((prev) => ({ ...prev, category_id: category.id, type: category.type }))
     setShowCategoryForm(false)
-    // Refetch categories in case another category was added elsewhere
-    getCategories().then(cats => 
-      setCategories(cats.map(c => ({ id: c.id, name: c.name, type: c.type as TransactionType })))
-    )
+    setError('')
   }
 
-  const handleAddGroup = async (name: string) => {
-    if (!name.trim()) {
-      setError('Group name is required')
-      return
-    }
-    setIsGroupSubmitting(true)
-    try {
-      const newGroup = await createGroup({ name })
-      setGroups((prev) => [...prev, { id: newGroup.id, name: newGroup.name, owner_id: newGroup.owner_id }])
-      setForm({ ...form, group_id: newGroup.id })
-      setShowGroupForm(false)
-      setError('')
-    } catch (err) {
-      console.error('Failed to add group:', err)
-      setError('Failed to create group')
-    } finally {
-      setIsGroupSubmitting(false)
-    }
-  }
-
-  const handleCancelGroup = () => {
+  // GroupForm already created the group; only update local state.
+  const handleAddGroup = (group: Group) => {
+    setGroups((prev) => [...prev, group])
+    setForm((prev) => ({ ...prev, group_id: group.id }))
     setShowGroupForm(false)
-    // Refetch groups in case another group was added elsewhere
-    getGroups().then(gr => 
-      setGroups(gr.map(g => ({ id: g.id, name: g.name, owner_id: g.owner_id })))
-    )
+    setError('')
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    
-  // Basic validation
-  if (!form.title.trim()) {
-    alert('Title is required')
-    return
-  }
-  if (!form.amount || parseFloat(form.amount) <= 0) {
-    alert('Please enter a valid amount')
-    return
-  }
-  if (!form.category_id) {
-    alert('Please select a category')
-    return
-  }
+    if (submittingRef.current) return
 
-  try {
+    setError('')
+    if (!form.title.trim()) {
+      setError('Title is required')
+      return
+    }
+    if (!form.amount || parseFloat(form.amount) <= 0) {
+      setError('Please enter a valid amount')
+      return
+    }
+    if (!form.category_id) {
+      setError('Please select a category')
+      return
+    }
+
+    submittingRef.current = true
     setIsSubmitting(true)
-    await createTransaction({
-      title: form.title.trim(),
-      description: form.description.trim(),
-      type: form.type,
-      amount: parseFloat(form.amount),
-      transaction_date: form.transaction_date,
-      category_id: Number(form.category_id),
-      group_id: form.group_id ? Number(form.group_id) : null,
-    })
-    navigate('/transactions')
-  } catch (err) {
-    console.error('Failed to add transaction:', err)
-    setError('Failed to add transaction')
-  } finally {
-    setIsSubmitting(false)
-  }
+    try {
+      await createTransaction({
+        title: form.title.trim(),
+        description: form.description.trim(),
+        type: form.type,
+        amount: parseFloat(form.amount),
+        transaction_date: form.transaction_date,
+        category_id: Number(form.category_id),
+        group_id: form.group_id ? Number(form.group_id) : null,
+      })
+      navigate('/transactions')
+    } catch (err) {
+      console.error('Failed to add transaction:', err)
+      setError(err instanceof Error ? err.message : 'Failed to add transaction')
+    } finally {
+      submittingRef.current = false
+      setIsSubmitting(false)
+    }
   }
 
   const handleChange = (field: keyof TransactionForm, value: string | number) => {
+    if (field === 'type') {
+      const selected = categories.find((c) => c.id === form.category_id)
+      const next = { ...form, type: value as TransactionType }
+      if (selected && selected.type !== value) {
+        next.category_id = ''
+      }
+      setForm(next)
+      return
+    }
     setForm({ ...form, [field]: value })
   }
 
   if (showCategoryForm) {
-    return <CategoryForm onSubmit={handleAddCategory} onCancel={handleCancelCategory} />
+    return <CategoryForm onSubmit={handleAddCategory} onCancel={() => setShowCategoryForm(false)} />
   }
 
   if (showGroupForm) {
-    return <GroupForm onSubmit={handleAddGroup} onCancel={handleCancelGroup} />
-  }
-
-  if (!user) {
-    return <div>Loading...</div>
+    return <GroupForm onSubmit={handleAddGroup} onCancel={() => setShowGroupForm(false)} />
   }
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <Header user={user} />
-      
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <header className="bg-white shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8">
+          <h1 className="text-2xl font-bold text-gray-900">Add Transaction</h1>
+        </div>
+      </header>
+      <main className="max-w-4xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Transaction Type Tabs */}
           <div className="bg-white shadow rounded-lg p-6">
@@ -268,9 +228,11 @@ export default function AddTransaction() {
             />
           </div>
 
-          {error && <div className="bg-red-50 border border-red-200 rounded-md p-3">
-            <p className="text-sm text-red-600">{error}</p>
-          </div>}
+          {error && (
+            <div className="bg-red-50 border border-red-200 rounded-md p-3">
+              <p className="text-sm text-red-600">{error}</p>
+            </div>
+          )}
 
           {/* Date */}
           <div className="bg-white shadow rounded-lg p-6">
@@ -289,10 +251,10 @@ export default function AddTransaction() {
           {/* Category */}
           <div className="bg-white shadow rounded-lg p-6">
             <CategoryList
-              categories={categories.length > 0 ? categories : []}
+              categories={categories}
               onSelect={handleCategorySelect}
               onAddNew={() => setShowCategoryForm(true)}
-              selectedId={form.category_id as number | undefined}
+              selectedId={typeof form.category_id === 'number' ? form.category_id : undefined}
             />
             {categories.length === 0 && (
               <p className="text-sm text-gray-500 mt-2">No categories yet. Add one to continue.</p>
@@ -302,10 +264,10 @@ export default function AddTransaction() {
           {/* Group */}
           <div className="bg-white shadow rounded-lg p-6">
             <GroupList
-              groups={groups.length > 0 ? groups : []}
+              groups={groups}
               onSelect={handleGroupSelect}
               onAddNew={() => setShowGroupForm(true)}
-              selectedId={form.group_id as number | undefined}
+              selectedId={typeof form.group_id === 'number' ? form.group_id : undefined}
             />
             {groups.length === 0 && (
               <p className="text-sm text-gray-500 mt-2">No groups yet. Add one to continue.</p>

@@ -1,22 +1,26 @@
-import { useState } from 'react'
 import type { Transaction, TransactionType } from '../types'
 
 interface TransactionListProps {
   transactions: Transaction[]
   onDelete: (id: number) => void
   onEdit: (transaction: Transaction) => void
+  search: string
+  typeFilter: 'all' | TransactionType
+  onSearchChange: (value: string) => void
+  onTypeFilterChange: (value: 'all' | TransactionType) => void
 }
 
 export default function TransactionList({
   transactions,
   onDelete,
   onEdit,
+  search,
+  typeFilter,
+  onSearchChange,
+  onTypeFilterChange,
 }: TransactionListProps) {
-  const [filter, setFilter] = useState('')
-  const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all')
-
   const filteredTransactions = transactions.filter((t) => {
-    const matchesSearch = t.title.toLowerCase().includes(filter.toLowerCase())
+    const matchesSearch = t.title.toLowerCase().includes(search.toLowerCase())
     const matchesType = typeFilter === 'all' || t.type === typeFilter
     return matchesSearch && matchesType
   })
@@ -40,19 +44,19 @@ export default function TransactionList({
     <div className="bg-white shadow rounded-lg p-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
         <h2 className="text-lg font-semibold text-gray-900">Transactions</h2>
-        
+
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <input
             type="text"
             placeholder="Search transactions..."
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
             className="w-full sm:w-64 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
-          
+
           <select
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as 'all' | TransactionType)}
+            onChange={(e) => onTypeFilterChange(e.target.value as 'all' | TransactionType)}
             className="w-full sm:w-40 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             <option value="all">All</option>
@@ -81,13 +85,15 @@ export default function TransactionList({
                 >
                   {transaction.type === 'income' ? '+' : '-'}
                 </div>
-                
+
                 <div>
                   <h3 className="text-gray-900 font-medium">{transaction.title}</h3>
                   <p className="text-sm text-gray-500 mt-1">
                     {formatDate(transaction.transaction_date)}
                     {transaction.group_id && (
-                      <span className="ml-2 text-gray-400">• Group #{transaction.group_id}</span>
+                      <span className="ml-2 text-gray-400">
+                        • Group #{typeof transaction.group_id === 'number' ? transaction.group_id : parseInt(String(transaction.group_id))}
+                      </span>
                     )}
                   </p>
                   {transaction.description && (
@@ -106,7 +112,7 @@ export default function TransactionList({
                 >
                   {formatAmount(transaction.amount, transaction.type)}
                 </span>
-                
+
                 <div className="flex gap-2">
                   <button
                     onClick={() => onEdit(transaction)}

@@ -20,10 +20,38 @@ export default function AppRoutes() {
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/profile" element={<Profile />} />
-        <Route path="/transactions" element={<TransactionsPage />} />
-        <Route path="/transactions/add" element={<AddTransaction />} />
-        <Route path="/transactions/:id/edit" element={<EditTransaction />} />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <Profile />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/transactions"
+          element={
+            <ProtectedRoute>
+              <TransactionsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/transactions/add"
+          element={
+            <ProtectedRoute>
+              <AddTransaction />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/transactions/:id/edit"
+          element={
+            <ProtectedRoute>
+              <EditTransaction />
+            </ProtectedRoute>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AuthGuard>
@@ -52,7 +80,7 @@ function Home() {
             Добро пожаловать в Expense Tracker
           </h2>
           <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-            Приложение для отслеживания расходов и доходов. Управляйте своими финансами, 
+            Приложение для отслеживания расходов и доходов. Управляйте своими финансами,
             анализируйте траты и планируйте бюджет.
           </p>
           <div className="mt-8 space-x-4">

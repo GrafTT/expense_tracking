@@ -25,6 +25,7 @@ export default function CategoryList({
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-lg font-semibold text-gray-900">Categories</h2>
         <button
+          type="button"
           onClick={onAddNew}
           className="text-sm bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700"
         >
@@ -37,6 +38,9 @@ export default function CategoryList({
         placeholder="Search categories..."
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.preventDefault()
+        }}
         className="w-full mb-4 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
       />
 

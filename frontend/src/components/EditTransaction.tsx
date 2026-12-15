@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { TransactionType, Category, Group, TransactionForm } from '../types'
-import { getTransaction, updateTransaction, deleteTransaction, getCategories, createCategory, getGroups, createGroup } from '../services/api'
+import { getTransaction, updateTransaction, getCategories, getGroups } from '../services/api'
 import CategoryList from '../components/CategoryList'
 import GroupList from '../components/GroupList'
 import CategoryForm from '../components/CategoryForm'
@@ -38,7 +38,10 @@ export default function EditTransaction() {
 
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [showCategoryForm, setShowCategoryForm] = useState(false)
+  const [showGroupForm, setShowGroupForm] = useState(false)
   const [error, setError] = useState('')
+  const submittingRef = useRef(false)
 
   useEffect(() => {
     const fetchData = async () => {
@@ -63,8 +66,8 @@ export default function EditTransaction() {
           category_id: transaction.category_id,
           group_id: transaction.group_id ?? '',
         })
-        setCategories(cats.map(c => ({ id: c.id, name: c.name, type: c.type })))
-        setGroups(groupsData.map(g => ({ id: g.id, name: g.name, owner_id: g.owner_id })))
+        setCategories(cats.map((c) => ({ id: c.id, name: c.name, type: c.type })))
+        setGroups(groupsData.map((g) => ({ id: g.id, name: g.name, owner_id: g.owner_id })))
       } catch (err) {
         console.error('Failed to fetch transaction:', err)
         setError('Failed to load transaction')
@@ -78,54 +81,48 @@ export default function EditTransaction() {
   }, [transactionId, navigate])
 
   const handleCategorySelect = (category: Category) => {
-    setForm({ ...form, category_id: category.id })
+    setForm((prev) => ({ ...prev, category_id: category.id, type: category.type }))
   }
 
   const handleGroupSelect = (group: Group) => {
-    setForm({ ...form, group_id: group.id })
+    setForm((prev) => ({ ...prev, group_id: group.id }))
   }
 
-  const handleAddCategory = async (name: string, type: TransactionType) => {
-    try {
-      const newCategory = await createCategory({ name, type })
-      setCategories((prev) => [...prev, { id: newCategory.id, name: newCategory.name, type: newCategory.type }])
-      setForm({ ...form, category_id: newCategory.id })
-    } catch (err) {
-      console.error('Failed to add category:', err)
-      setError('Failed to create category')
-    }
+  // CategoryForm already created the category; only update local state.
+  const handleAddCategory = (category: Category) => {
+    setCategories((prev) => [...prev, category])
+    setForm((prev) => ({ ...prev, category_id: category.id, type: category.type }))
+    setShowCategoryForm(false)
   }
 
-  const handleAddGroup = async (name: string) => {
-    try {
-      const newGroup = await createGroup({ name })
-      setGroups((prev) => [...prev, { id: newGroup.id, name: newGroup.name, owner_id: newGroup.owner_id }])
-      setForm({ ...form, group_id: newGroup.id })
-    } catch (err) {
-      console.error('Failed to add group:', err)
-      setError('Failed to create group')
-    }
+  // GroupForm already created the group; only update local state.
+  const handleAddGroup = (group: Group) => {
+    setGroups((prev) => [...prev, group])
+    setForm((prev) => ({ ...prev, group_id: group.id }))
+    setShowGroupForm(false)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    
-    // Basic validation
+    if (submittingRef.current) return
+
+    setError('')
     if (!form.title.trim()) {
-      alert('Title is required')
+      setError('Title is required')
       return
     }
     if (!form.amount || parseFloat(form.amount) <= 0) {
-      alert('Please enter a valid amount')
+      setError('Please enter a valid amount')
       return
     }
     if (!form.category_id) {
-      alert('Please select a category')
+      setError('Please select a category')
       return
     }
 
+    submittingRef.current = true
+    setIsSubmitting(true)
     try {
-      setIsSubmitting(true)
       await updateTransaction(transactionId!, {
         title: form.title.trim(),
         description: form.description.trim(),
@@ -138,8 +135,9 @@ export default function EditTransaction() {
       navigate('/transactions')
     } catch (err) {
       console.error('Failed to update transaction:', err)
-      setError('Failed to update transaction')
+      setError(err instanceof Error ? err.message : 'Failed to update transaction')
     } finally {
+      submittingRef.current = false
       setIsSubmitting(false)
     }
   }
@@ -149,6 +147,15 @@ export default function EditTransaction() {
   }
 
   const handleChange = (field: keyof TransactionForm, value: string | number) => {
+    if (field === 'type') {
+      const selected = categories.find((c) => c.id === form.category_id)
+      const next = { ...form, type: value as TransactionType }
+      if (selected && selected.type !== value) {
+        next.category_id = ''
+      }
+      setForm(next)
+      return
+    }
     setForm({ ...form, [field]: value })
   }
 
@@ -160,6 +167,14 @@ export default function EditTransaction() {
     )
   }
 
+  if (showCategoryForm) {
+    return <CategoryForm onSubmit={handleAddCategory} onCancel={() => setShowCategoryForm(false)} />
+  }
+
+  if (showGroupForm) {
+    return <GroupForm onSubmit={handleAddGroup} onCancel={() => setShowGroupForm(false)} />
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white shadow-sm">
@@ -167,7 +182,6 @@ export default function EditTransaction() {
           <h1 className="text-2xl font-bold text-gray-900">Edit Transaction</h1>
         </div>
       </header>
-      
       <main className="max-w-4xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Transaction Type Tabs */}
@@ -253,9 +267,11 @@ export default function EditTransaction() {
             />
           </div>
 
-          {error && <div className="bg-red-50 border border-red-200 rounded-md p-3">
-            <p className="text-sm text-red-600">{error}</p>
-          </div>}
+          {error && (
+            <div className="bg-red-50 border border-red-200 rounded-md p-3">
+              <p className="text-sm text-red-600">{error}</p>
+            </div>
+          )}
 
           {/* Date */}
           <div className="bg-white shadow rounded-lg p-6">
@@ -274,10 +290,10 @@ export default function EditTransaction() {
           {/* Category */}
           <div className="bg-white shadow rounded-lg p-6">
             <CategoryList
-              categories={categories.length > 0 ? categories : []}
+              categories={categories}
               onSelect={handleCategorySelect}
-              onAddNew={() => {}}
-              selectedId={form.category_id as number | undefined}
+              onAddNew={() => setShowCategoryForm(true)}
+              selectedId={typeof form.category_id === 'number' ? form.category_id : undefined}
             />
             {categories.length === 0 && (
               <p className="text-sm text-gray-500 mt-2">No categories available</p>
@@ -287,10 +303,10 @@ export default function EditTransaction() {
           {/* Group */}
           <div className="bg-white shadow rounded-lg p-6">
             <GroupList
-              groups={groups.length > 0 ? groups : []}
+              groups={groups}
               onSelect={handleGroupSelect}
-              onAddNew={() => {}}
-              selectedId={form.group_id as number | undefined}
+              onAddNew={() => setShowGroupForm(true)}
+              selectedId={typeof form.group_id === 'number' ? form.group_id : undefined}
             />
             {groups.length === 0 && (
               <p className="text-sm text-gray-500 mt-2">No groups available</p>

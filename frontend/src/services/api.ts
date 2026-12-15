@@ -44,7 +44,9 @@ export const clearTokens = () => {
   localStorage.removeItem('refresh_expires_at')
 }
 
-export const refreshToken = async (): Promise<string | null> => {
+let refreshPromise: Promise<string | null> | null = null
+
+const performRefresh = async (): Promise<string | null> => {
   const refresh = getRefreshToken()
   if (!refresh) return null
 
@@ -63,12 +65,52 @@ export const refreshToken = async (): Promise<string | null> => {
     }
 
     const data = await res.json()
-    saveTokens({ access_token: data.access_token, refresh_token: refresh, access_expires_at: data.access_expires_at, refresh_expires_at: '' })
+    saveTokens({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token ?? refresh,
+      access_expires_at: data.access_expires_at ?? '',
+      refresh_expires_at: data.refresh_expires_at ?? '',
+    })
     return data.access_token
   } catch {
     clearTokens()
     return null
   }
+}
+
+export const refreshToken = (): Promise<string | null> => {
+  if (!refreshPromise) {
+    refreshPromise = performRefresh().finally(() => {
+      refreshPromise = null
+    })
+  }
+  return refreshPromise
+}
+
+const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/refresh'])
+
+const apiFetch = async (path: string, init: RequestInit = {}): Promise<Response> => {
+  const headers = new Headers(init.headers)
+  const token = getAccessToken()
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  let res = await fetch(`${API_URL}${path}`, { ...init, headers })
+
+  if (res.status === 401 && !PUBLIC_AUTH_PATHS.has(path.split('?')[0])) {
+    const newToken = await refreshToken()
+    if (newToken) {
+      headers.set('Authorization', `Bearer ${newToken}`)
+      res = await fetch(`${API_URL}${path}`, { ...init, headers })
+    }
+    if (res.status === 401) {
+      clearTokens()
+      window.dispatchEvent(new Event('auth-401'))
+    }
+  }
+
+  return res
 }
 
 export const register = async (data: RegisterRequest): Promise<UserRead> => {
@@ -103,20 +145,18 @@ export const login = async (data: LoginRequest): Promise<{ access_token: string,
 
   const dataWithUser = await res.json()
   const { access_token, refresh_token, user } = dataWithUser
-  saveTokens({ access_token, refresh_token, access_expires_at: '', refresh_expires_at: '' })
+  saveTokens({
+    access_token,
+    refresh_token,
+    access_expires_at: dataWithUser.access_expires_at ?? '',
+    refresh_expires_at: dataWithUser.refresh_expires_at ?? '',
+  })
   localStorage.setItem('user', JSON.stringify(user))
   return { access_token, refresh_token, user }
 }
 
 export const getCurrentUser = async (): Promise<UserRead> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/users/my_profile`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  })
+  const res = await apiFetch('/users/my_profile')
 
   if (!res.ok) {
     throw new Error('Failed to fetch user profile')
@@ -126,9 +166,9 @@ export const getCurrentUser = async (): Promise<UserRead> => {
 }
 
 export const getUser = (): UserRead | null => {
-  const userStr = localStorage.getItem('user')
-  if (!userStr) return null
   try {
+    const userStr = localStorage.getItem('user')
+    if (!userStr) return null
     return JSON.parse(userStr) as UserRead
   } catch {
     return null
@@ -151,19 +191,8 @@ export interface CategoryRead {
 }
 
 export const getCategories = async (type?: TransactionType): Promise<CategoryRead[]> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  let url = `${API_URL}/categories`
-  if (type) {
-    url += `?type=${type}`
-  }
-
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  })
+  const path = type ? `/categories?type=${type}` : '/categories'
+  const res = await apiFetch(path)
 
   if (!res.ok) {
     throw new Error('Failed to fetch categories')
@@ -175,14 +204,10 @@ export const getCategories = async (type?: TransactionType): Promise<CategoryRea
 }
 
 export const createCategory = async (data: CategoryCreate): Promise<CategoryRead> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/categories`, {
+  const res = await apiFetch('/categories', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(data),
   })
@@ -196,14 +221,10 @@ export const createCategory = async (data: CategoryCreate): Promise<CategoryRead
 }
 
 export const updateCategory = async (id: number, data: Partial<CategoryCreate>): Promise<CategoryRead> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/categories/${id}`, {
+  const res = await apiFetch(`/categories/${id}`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(data),
   })
@@ -217,14 +238,8 @@ export const updateCategory = async (id: number, data: Partial<CategoryCreate>):
 }
 
 export const deleteCategory = async (id: number): Promise<void> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/categories/${id}`, {
+  const res = await apiFetch(`/categories/${id}`, {
     method: 'DELETE',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
   })
 
   if (!res.ok) {
@@ -246,14 +261,7 @@ export interface GroupRead {
 }
 
 export const getGroups = async (): Promise<GroupRead[]> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/groups`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  })
+  const res = await apiFetch('/groups')
 
   if (!res.ok) {
     throw new Error('Failed to fetch groups')
@@ -265,14 +273,10 @@ export const getGroups = async (): Promise<GroupRead[]> => {
 }
 
 export const createGroup = async (data: GroupCreate): Promise<GroupRead> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/groups`, {
+  const res = await apiFetch('/groups', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(data),
   })
@@ -286,14 +290,10 @@ export const createGroup = async (data: GroupCreate): Promise<GroupRead> => {
 }
 
 export const updateGroup = async (id: number, data: GroupCreate): Promise<GroupRead> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/groups/${id}`, {
+  const res = await apiFetch(`/groups/${id}`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(data),
   })
@@ -307,14 +307,8 @@ export const updateGroup = async (id: number, data: GroupCreate): Promise<GroupR
 }
 
 export const deleteGroup = async (id: number): Promise<void> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/groups/${id}`, {
+  const res = await apiFetch(`/groups/${id}`, {
     method: 'DELETE',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
   })
 
   if (!res.ok) {
@@ -346,7 +340,7 @@ export interface TransactionRead {
   created_at: string
 }
 
-export const getTransactions = async (params?: {
+export interface TransactionQueryParams {
   type?: TransactionType
   category_id?: number
   date_from?: string
@@ -356,28 +350,29 @@ export const getTransactions = async (params?: {
   sort_order?: 'asc' | 'desc'
   page?: number
   size?: number
-}): Promise<{ items: TransactionRead[]; total: number; page: number; size: number }> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
+}
 
-  const url = new URL(`${API_URL}/transactions`)
+const buildTransactionQuery = (params?: TransactionQueryParams): URLSearchParams => {
+  const query = new URLSearchParams()
   if (params) {
-    if (params.type) url.searchParams.append('type', params.type)
-    if (params.category_id) url.searchParams.append('category_id', params.category_id.toString())
-    if (params.date_from) url.searchParams.append('date_from', params.date_from)
-    if (params.date_to) url.searchParams.append('date_to', params.date_to)
-    if (params.search) url.searchParams.append('search', params.search)
-    if (params.sort_by) url.searchParams.append('sort_by', params.sort_by)
-    if (params.sort_order) url.searchParams.append('sort_order', params.sort_order)
-    if (params.page) url.searchParams.append('page', params.page.toString())
-    if (params.size) url.searchParams.append('size', params.size.toString())
+    if (params.type) query.append('type', params.type)
+    if (params.category_id) query.append('category_id', params.category_id.toString())
+    if (params.date_from) query.append('date_from', params.date_from)
+    if (params.date_to) query.append('date_to', params.date_to)
+    if (params.search) query.append('search', params.search)
+    if (params.sort_by) query.append('sort_by', params.sort_by)
+    if (params.sort_order) query.append('sort_order', params.sort_order)
+    if (params.page) query.append('page', params.page.toString())
+    if (params.size) query.append('size', params.size.toString())
   }
+  return query
+}
 
-  const res = await fetch(url.toString(), {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  })
+export const getTransactions = async (
+  params?: TransactionQueryParams,
+): Promise<{ items: TransactionRead[]; total: number; page: number; size: number }> => {
+  const qs = buildTransactionQuery(params).toString()
+  const res = await apiFetch(`/transactions${qs ? `?${qs}` : ''}`)
 
   if (!res.ok) {
     throw new Error('Failed to fetch transactions')
@@ -387,14 +382,10 @@ export const getTransactions = async (params?: {
 }
 
 export const createTransaction = async (data: TransactionCreate): Promise<TransactionRead> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/transactions`, {
+  const res = await apiFetch('/transactions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(data),
   })
@@ -408,14 +399,7 @@ export const createTransaction = async (data: TransactionCreate): Promise<Transa
 }
 
 export const getTransaction = async (id: number): Promise<TransactionRead> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/transactions/${id}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  })
+  const res = await apiFetch(`/transactions/${id}`)
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}))
@@ -426,14 +410,10 @@ export const getTransaction = async (id: number): Promise<TransactionRead> => {
 }
 
 export const updateTransaction = async (id: number, data: Partial<TransactionCreate>): Promise<TransactionRead> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/transactions/${id}`, {
+  const res = await apiFetch(`/transactions/${id}`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(data),
   })
@@ -447,18 +427,92 @@ export const updateTransaction = async (id: number, data: Partial<TransactionCre
 }
 
 export const deleteTransaction = async (id: number): Promise<void> => {
-  const token = getAccessToken()
-  if (!token) throw new Error('No access token')
-
-  const res = await fetch(`${API_URL}/transactions/${id}`, {
+  const res = await apiFetch(`/transactions/${id}`, {
     method: 'DELETE',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
   })
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}))
     throw new Error(errorData.detail || 'Failed to delete transaction')
   }
+}
+
+const extractErrorDetail = (data: unknown): string | null => {
+  if (data && typeof data === 'object' && 'detail' in data) {
+    const detail = (data as { detail?: unknown }).detail
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail)) {
+      const first = detail[0] as { msg?: unknown } | undefined
+      if (first && typeof first.msg === 'string') return first.msg
+    }
+  }
+  return null
+}
+
+// Export
+export const exportTransactions = async (
+  params: TransactionQueryParams | undefined,
+  format: 'csv' | 'xlsx',
+): Promise<void> => {
+  const query = buildTransactionQuery(params)
+  query.set('format', format)
+
+  const res = await apiFetch(`/export/transactions?${query.toString()}`)
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}))
+    throw new Error(extractErrorDetail(errorData) || `Export failed (${res.status})`)
+  }
+
+  const blob = await res.blob()
+  const disposition = res.headers.get('Content-Disposition') || ''
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)
+
+  let filename = `transactions.${format}`
+  if (match) {
+    try {
+      filename = decodeURIComponent(match[1])
+    } catch {
+      filename = match[1]
+    }
+  }
+  filename = filename.replace(/[\\/:*?"<>|]+/g, '_')
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+// Notifications
+export const getNotifications = async (): Promise<unknown[]> => {
+  const res = await apiFetch('/notifications')
+
+  if (!res.ok) {
+    throw new Error('Failed to fetch notifications')
+  }
+
+  const data = await res.json()
+  if (Array.isArray(data)) return data
+  if (data && Array.isArray(data.items)) return data.items
+  if (data && Array.isArray(data.notifications)) return data.notifications
+  return []
+}
+
+export const clearNotifications = async (): Promise<void> => {
+  const res = await apiFetch('/notifications', { method: 'DELETE' })
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}))
+    throw new Error(extractErrorDetail(errorData) || 'Failed to clear notifications')
+  }
+}
+
+export const getWebSocketUrl = (token: string): string => {
+  const wsBase = API_URL.replace(/\/$/, '').replace(/^http/i, 'ws')
+  return `${wsBase}/ws/notifications?token=${encodeURIComponent(token)}`
 }
