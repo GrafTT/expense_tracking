@@ -47,6 +47,7 @@
 Требуется Docker Desktop (на Windows 11 с WSL 2).
 
 ```bash
+Секреты и пароли носят временный характер для учебного проекта. В продакшене нужн оиспользовать реальные
 cp .env.example .env          # PowerShell: Copy-Item .env.example .env
 docker compose up --build
 ```
